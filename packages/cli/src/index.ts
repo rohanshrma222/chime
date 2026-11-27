@@ -10,11 +10,12 @@ import {
   saveSession,
   type Message,
 } from "@chime/core";
-import { OpenRouterProvider } from "@chime/providers";
+import { MODEL, OpenRouterProvider } from "@chime/providers";
 import { runResearch, withRetry } from "@chime/research";
 import { createDefaultRegistry } from "@chime/tools";
 import { allTasks, buildReport, formatHumanReadable, runEval } from "@chime/evals";
-import { startRepl } from "./repl.ts";
+import { renderMarkdownToAnsi } from "./markdown-ansi.ts";
+import { startRepl } from "./repl.tsx";
 
 try {
   process.loadEnvFile();
@@ -56,7 +57,7 @@ program
   .action(async (question: string) => {
     const provider = withRetry(new OpenRouterProvider());
     const result = await runResearch(provider, question);
-    console.log(result.answer);
+    console.log(renderMarkdownToAnsi(result.answer));
     console.log(chalk.dim(`\n(scratchpad: ${result.scratchpadPath})`));
   });
 
@@ -107,6 +108,7 @@ program
     const tools = createDefaultRegistry();
     await startRepl(
       (hooks) => new AgentLoop(provider, tools, buildSystemPrompt(cwd), { cwd, initialMessages, ...hooks }),
+      { cwd, sessionId, model: MODEL },
       { onTurnEnd: (messages) => saveSession(sessionId, cwd, messages) },
     );
   });

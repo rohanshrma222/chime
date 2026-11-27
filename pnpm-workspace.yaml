@@ -3,3 +3,5 @@ packages:
 allowBuilds:
   '@openrouter/sdk': true
   esbuild: false
+minimumReleaseAgeExclude:
+  - '@types/react@19.3.3'

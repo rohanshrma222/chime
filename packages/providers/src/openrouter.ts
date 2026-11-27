@@ -3,7 +3,12 @@ import type { EventStream } from "@openrouter/sdk/lib/event-streams.js";
 import type { ChatMessages, ChatStreamChunk } from "@openrouter/sdk/models";
 import type { Message, Provider, StreamEvent, ToolDefinition } from "@chime/core";
 
-const MODEL = "cohere/north-mini-code:free";
+// OpenRouter's Free Models Router — picks a free, tool-capable model per request
+// rather than naming one fixed model, so a single provider being deprecated/removed
+// (as cohere/north-mini-code:free was) doesn't break this app outright. Verified live
+// (both streaming and non-streaming) to route to a genuinely tool-call-capable model
+// and to return the same chunked tool_calls delta shape this provider already parses.
+export const MODEL = "openrouter/free";
 
 interface PendingToolCall {
   id: string;
