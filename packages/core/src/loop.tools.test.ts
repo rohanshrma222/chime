@@ -262,6 +262,108 @@ describe("AgentLoop tool handling", () => {
     expect(loop.messages.some((m) => m.content === "earlier question")).toBe(true);
   });
 
+  it("runs independent tool calls from the same round concurrently", async () => {
+    const provider = scriptedProvider([
+      [toolCall("slow", { text: "a" }, { id: "call-a" }), toolCall("slow", { text: "b" }, { id: "call-b" })],
+      [{ type: "text", text: "done" }],
+    ]);
+    const registry = new ToolRegistry();
+    const starts: string[] = [];
+    let releaseA: () => void = () => {};
+    registry.register({
+      name: "slow",
+      description: "d",
+      inputSchema: z.object({ text: z.string() }),
+      async execute(args) {
+        starts.push(args.text);
+        if (args.text === "a") {
+          await new Promise<void>((resolve) => {
+            releaseA = resolve;
+          });
+        }
+        return `done:${args.text}`;
+      },
+    });
+
+    const loop = new AgentLoop(provider, registry, "sys");
+    const runPromise = loop.run("go");
+
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    // "b" finished (no await in its path) while "a" is still blocked — proves they ran concurrently,
+    // not one-after-another (a sequential run could never have reached "b" yet).
+    expect(starts).toEqual(["a", "b"]);
+    releaseA();
+    const result = await runPromise;
+
+    expect(result).toBe("done");
+    const toolMessages = loop.messages.filter((m) => m.role === "tool");
+    // Results land back in the original call order, not completion order.
+    expect(toolMessages.map((m) => ({ id: m.toolCallId, content: m.content }))).toEqual([
+      { id: "call-a", content: "done:a" },
+      { id: "call-b", content: "done:b" },
+    ]);
+  });
+
+  it("forces the whole batch sequential when any call in it is for a sequential tool", async () => {
+    const provider = scriptedProvider([
+      [toolCall("shell", { text: "first" }, { id: "call-1" }), toolCall("echo2", { text: "second" }, { id: "call-2" })],
+      [{ type: "text", text: "done" }],
+    ]);
+    const registry = new ToolRegistry();
+    const order: string[] = [];
+    registry.register({
+      name: "shell",
+      description: "d",
+      inputSchema: z.object({ text: z.string() }),
+      sequential: true,
+      async execute(args) {
+        order.push(`start:${args.text}`);
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        order.push(`end:${args.text}`);
+        return `done:${args.text}`;
+      },
+    });
+    registry.register({
+      name: "echo2",
+      description: "d",
+      inputSchema: z.object({ text: z.string() }),
+      async execute(args) {
+        order.push(`start:${args.text}`);
+        order.push(`end:${args.text}`);
+        return `done:${args.text}`;
+      },
+    });
+
+    const loop = new AgentLoop(provider, registry, "sys");
+    await loop.run("go");
+
+    // If these ran concurrently, "start:second" would appear before "end:first" (the 5ms delay).
+    expect(order).toEqual(["start:first", "end:first", "start:second", "end:second"]);
+  });
+
+  it("confirms multiple calls one at a time, in order, before any of them execute", async () => {
+    const provider = scriptedProvider([
+      [toolCall("echo", { text: "a" }, { id: "call-a" }), toolCall("echo", { text: "b" }, { id: "call-b" })],
+      [{ type: "text", text: "done" }],
+    ]);
+    const { tool, executed } = echoTool({ requiresConfirmation: true });
+    const registry = new ToolRegistry();
+    registry.register(tool);
+    const confirmedBeforeAnyExecution: boolean[] = [];
+
+    const loop = new AgentLoop(provider, registry, "sys", {
+      confirm: async () => {
+        confirmedBeforeAnyExecution.push(executed.length === 0);
+        return "approved";
+      },
+    });
+
+    await loop.run("go");
+
+    expect(confirmedBeforeAnyExecution).toEqual([true, true]);
+    expect([...executed].sort()).toEqual(["a", "b"]);
+  });
+
   it("trims what's sent to the provider once the context budget is exceeded", async () => {
     let lastSeenMessageCount = 0;
     const provider: Provider = {

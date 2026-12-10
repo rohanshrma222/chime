@@ -2,7 +2,12 @@ import { z } from "zod";
 import { trimToBudget } from "./context-manager.ts";
 import type { Message, ToolCall } from "./types.ts";
 import type { Provider } from "./provider.ts";
-import type { ToolRegistry } from "./tools.ts";
+import type { Tool, ToolContext, ToolRegistry } from "./tools.ts";
+
+/** Result of validating + (if needed) confirming a tool call, before it actually runs. */
+type Preflight =
+  | { ready: false; output: string }
+  | { ready: true; tool: Tool; parsed: unknown; ctx: ToolContext };
 
 export interface ConfirmRequest {
   toolName: string;
@@ -78,60 +83,92 @@ export class AgentLoop {
         return text;
       }
 
-      for (const call of toolCalls) {
-        const output = await this.executeTool(call);
-        this.messages.push({ role: "tool", content: output, toolCallId: call.id });
+      // Confirmation (if any) always happens one call at a time, in order — overlapping
+      // confirm prompts would be nonsense for a human to answer. Actual execution runs
+      // concurrently unless any call in this round is for a tool that opted out of that.
+      const anySequential = toolCalls.some((call) => this.tools.get(call.name)?.sequential);
+
+      let outputs: string[];
+      if (anySequential) {
+        outputs = [];
+        for (const call of toolCalls) {
+          outputs.push(await this.runPreflighted(await this.preflightTool(call)));
+        }
+      } else {
+        const prepared: Preflight[] = [];
+        for (const call of toolCalls) {
+          prepared.push(await this.preflightTool(call));
+        }
+        outputs = await Promise.all(prepared.map((pre) => this.runPreflighted(pre)));
       }
+
+      toolCalls.forEach((call, i) => {
+        this.messages.push({ role: "tool", content: outputs[i]!, toolCallId: call.id });
+      });
     }
 
     throw new Error(`Stopped after ${maxRounds} rounds of tool calls without a final answer.`);
   }
 
-  private async executeTool(call: ToolCall): Promise<string> {
+  private async preflightTool(call: ToolCall): Promise<Preflight> {
     this.options.onToolCall?.(call);
 
     if (call.parseError) {
-      return `Error: could not parse the arguments for "${call.name}" (${call.parseError}). Re-issue the call with valid JSON arguments.`;
+      return {
+        ready: false,
+        output: `Error: could not parse the arguments for "${call.name}" (${call.parseError}). Re-issue the call with valid JSON arguments.`,
+      };
     }
 
     const tool = this.tools.get(call.name);
     if (!tool) {
-      return `Error: unknown tool "${call.name}"`;
+      return { ready: false, output: `Error: unknown tool "${call.name}"` };
     }
 
     const parsed = tool.inputSchema.safeParse(call.input);
     if (!parsed.success) {
-      return `Error: invalid arguments for "${call.name}":\n${z.prettifyError(parsed.error)}`;
+      return { ready: false, output: `Error: invalid arguments for "${call.name}":\n${z.prettifyError(parsed.error)}` };
     }
 
     const ctx = { cwd: this.options.cwd ?? process.cwd() };
 
     if (tool.requiresConfirmation) {
       if (!this.options.confirm) {
-        return `Error: "${call.name}" needs the user's confirmation, but no confirmation handler is configured.`;
+        return {
+          ready: false,
+          output: `Error: "${call.name}" needs the user's confirmation, but no confirmation handler is configured.`,
+        };
       }
 
       let summary: string;
       try {
         summary = tool.preview ? await tool.preview(parsed.data, ctx) : JSON.stringify(parsed.data);
       } catch (error) {
-        return `Error: ${error instanceof Error ? error.message : String(error)}`;
+        return { ready: false, output: `Error: ${error instanceof Error ? error.message : String(error)}` };
       }
 
-      // Deliberately outside the try/catch below: "aborted" must propagate out of
+      // Deliberately outside the try/catch above: "aborted" must propagate out of
       // run() and stop the whole turn, not be swallowed into a tool-result string
-      // the way a denial or a tool execution error is.
+      // the way a denial or a tool execution error is. Since confirmation always
+      // happens before any execution in this round, nothing has run yet either.
       const outcome = await this.options.confirm({ toolName: tool.name, summary });
       if (outcome === "aborted") {
         throw new Error("Aborted.");
       }
       if (outcome === "denied") {
-        return "The user denied this action. Do not retry it; ask the user what they want instead.";
+        return { ready: false, output: "The user denied this action. Do not retry it; ask the user what they want instead." };
       }
     }
 
+    return { ready: true, tool, parsed: parsed.data, ctx };
+  }
+
+  private async runPreflighted(pre: Preflight): Promise<string> {
+    if (!pre.ready) {
+      return pre.output;
+    }
     try {
-      return await tool.execute(parsed.data, ctx);
+      return await pre.tool.execute(pre.parsed, pre.ctx);
     } catch (error) {
       return `Error: ${error instanceof Error ? error.message : String(error)}`;
     }

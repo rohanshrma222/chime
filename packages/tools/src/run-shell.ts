@@ -44,6 +44,9 @@ export const runShellTool: Tool<z.infer<typeof schema>> = {
     "Use it to run tests, builds, or other commands.",
   inputSchema: schema,
   requiresConfirmation: true,
+  // Shell commands share a cwd and environment and are often order-dependent
+  // (one sets up state the next relies on) — never run two concurrently.
+  sequential: true,
   preview: ({ command }) => `Run: ${command}`,
   execute({ command, timeout_seconds }, ctx) {
     const timeoutSeconds = timeout_seconds ?? DEFAULT_TIMEOUT_SECONDS;
