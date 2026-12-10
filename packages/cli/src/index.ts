@@ -80,6 +80,43 @@ program
   });
 
 program
+  .command("run <instruction>")
+  .description(
+    "Run one instruction to completion with no TTY and no human in the loop — every tool call " +
+      "(including edit_file and shell) is auto-approved. For scripting and benchmark harnesses " +
+      "(e.g. Terminal-Bench), never for a real project you care about: requires --yolo to run at all.",
+  )
+  .option("--workdir <dir>", "directory the agent works in", process.cwd())
+  .option("--max-rounds <n>", "maximum tool-call rounds before giving up", "20")
+  .option("--yolo", "actually auto-approve every tool call (required — this command refuses to run without it)")
+  .action(async (instruction: string, options: { workdir: string; maxRounds: string; yolo?: boolean }) => {
+    if (!options.yolo) {
+      throw new Error(
+        "chime run auto-approves every tool call with no human watching — pass --yolo to confirm that's what you want.",
+      );
+    }
+    const cwd = resolve(options.workdir);
+    if (!(await stat(cwd).catch(() => null))?.isDirectory()) {
+      throw new Error(`--cwd is not a directory: ${cwd}`);
+    }
+    const provider = withRetry(new OpenRouterProvider());
+    const tools = createDefaultRegistry();
+    const controller = new AbortController();
+    const loop = new AgentLoop(provider, tools, buildSystemPrompt(cwd), {
+      cwd,
+      maxRounds: Number(options.maxRounds),
+      confirm: async () => "approved",
+      onToolCall: (call) => {
+        process.stderr.write(chalk.dim(`↳ ${call.name} ${JSON.stringify(call.input)}\n`));
+      },
+      signal: controller.signal,
+    });
+
+    await loop.run(instruction, (chunk) => process.stdout.write(chunk));
+    process.stdout.write("\n");
+  });
+
+program
   .option("--cwd <dir>", "directory the agent works in", process.cwd())
   .option("--resume <id>", "resume a previous session by id")
   .action(async (options: { cwd: string; resume?: string }) => {

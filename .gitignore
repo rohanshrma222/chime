@@ -36,3 +36,10 @@ yarn-error.log*
 # Misc
 .DS_Store
 *.pem
+
+# Python (benchmark agent adapters)
+__pycache__/
+*.pyc
+
+# Terminal-Bench run output (reproducible, not source)
+benchmarks/terminal-bench/jobs/
