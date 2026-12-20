@@ -1,7 +1,12 @@
 import type { Message, Provider, StreamEvent, ToolDefinition } from "@chime/core";
 
+/** OpenRouter's SDK uses `statusCode`; the Anthropic SDK's typed errors use `status`. */
 function isRateLimited(error: unknown): boolean {
-  return typeof error === "object" && error !== null && "statusCode" in error && error.statusCode === 429;
+  if (typeof error !== "object" || error === null) {
+    return false;
+  }
+  const withStatus = error as { statusCode?: unknown; status?: unknown };
+  return withStatus.statusCode === 429 || withStatus.status === 429;
 }
 
 /**

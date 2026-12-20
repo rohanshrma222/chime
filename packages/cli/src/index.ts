@@ -10,7 +10,7 @@ import {
   saveSession,
   type Message,
 } from "@chime/core";
-import { MODEL, OpenRouterProvider } from "@chime/providers";
+import { createProvider } from "@chime/providers";
 import { runResearch, withRetry } from "@chime/research";
 import { createDefaultRegistry } from "@chime/tools";
 import { allTasks, buildReport, formatHumanReadable, runEval } from "@chime/evals";
@@ -55,7 +55,7 @@ program
   .command("research <question>")
   .description("Answer a multi-step question by researching the web (and this codebase)")
   .action(async (question: string) => {
-    const provider = withRetry(new OpenRouterProvider());
+    const provider = withRetry(createProvider().provider);
     const result = await runResearch(provider, question);
     console.log(renderMarkdownToAnsi(result.answer));
     console.log(chalk.dim(`\n(scratchpad: ${result.scratchpadPath})`));
@@ -71,7 +71,7 @@ program
       throw new Error(`No eval task named "${options.task}". Known tasks: ${allTasks.map((t) => t.name).join(", ")}`);
     }
 
-    const provider = withRetry(new OpenRouterProvider());
+    const provider = withRetry(createProvider().provider);
     const results = await runEval(provider, tasks);
     const report = buildReport(results);
 
@@ -99,7 +99,7 @@ program
     if (!(await stat(cwd).catch(() => null))?.isDirectory()) {
       throw new Error(`--cwd is not a directory: ${cwd}`);
     }
-    const provider = withRetry(new OpenRouterProvider());
+    const provider = withRetry(createProvider().provider);
     const tools = createDefaultRegistry();
     const controller = new AbortController();
     const loop = new AgentLoop(provider, tools, buildSystemPrompt(cwd), {
@@ -141,11 +141,11 @@ program
       console.log(chalk.dim(`Session: ${sessionId}\n`));
     }
 
-    const provider = new OpenRouterProvider();
+    const { provider, model } = createProvider();
     const tools = createDefaultRegistry();
     await startRepl(
       (hooks) => new AgentLoop(provider, tools, buildSystemPrompt(cwd), { cwd, initialMessages, ...hooks }),
-      { cwd, sessionId, model: MODEL },
+      { cwd, sessionId, model },
       { onTurnEnd: (messages) => saveSession(sessionId, cwd, messages) },
     );
   });

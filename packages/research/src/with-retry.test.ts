@@ -8,6 +8,13 @@ function errorWithStatus(statusCode: number, message: string): Error & { statusC
   return error;
 }
 
+/** The Anthropic SDK's typed errors carry `status`, not `statusCode`. */
+function errorWithAnthropicStatus(status: number, message: string): Error & { status: number } {
+  const error = new Error(message) as Error & { status: number };
+  error.status = status;
+  return error;
+}
+
 function scriptedProvider(errors: (Error | null)[]): { provider: Provider; calls: number[] } {
   const calls: number[] = [];
   let i = 0;
@@ -63,5 +70,18 @@ describe("withRetry", () => {
 
     expect(calls).toHaveLength(1); // never retried
     expect(Date.now() - start).toBeLessThan(1000); // never waited delayMs
+  });
+
+  it("retries a rate limit from a provider whose errors carry `status` instead of `statusCode`", async () => {
+    const { provider, calls } = scriptedProvider([errorWithAnthropicStatus(429, "rate_limit_error"), null]);
+    const wrapped = withRetry(provider, { retries: 3, delayMs: 10 });
+
+    const events = [];
+    for await (const event of wrapped.stream([], [])) {
+      events.push(event);
+    }
+
+    expect(events).toEqual([{ type: "text", text: "ok" }]);
+    expect(calls).toHaveLength(2);
   });
 });
