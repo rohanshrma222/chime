@@ -52,6 +52,38 @@ describe("AgentLoop", () => {
     expect(loop.messages.find((m) => m.role === "tool")?.content).toBe("echo: hi");
   });
 
+  it("sends a tool's jsonSchema override to the provider instead of deriving one from inputSchema", async () => {
+    let seenToolDefs: unknown;
+    const provider: Provider = {
+      async *stream(_messages, toolDefs) {
+        seenToolDefs = toolDefs;
+        yield { type: "text", text: "ok" };
+      },
+    };
+
+    const tools = new ToolRegistry();
+    tools.register({
+      name: "mcp_tool",
+      description: "an mcp-wrapped tool",
+      inputSchema: z.looseObject({}), // permissive passthrough, as MCP-wrapped tools use
+      jsonSchema: { type: "object", properties: { foo: { type: "string" } }, required: ["foo"] },
+      async execute() {
+        return "done";
+      },
+    });
+
+    const loop = new AgentLoop(provider, tools, "You are a test agent.");
+    await loop.run("Hi");
+
+    expect(seenToolDefs).toEqual([
+      {
+        name: "mcp_tool",
+        description: "an mcp-wrapped tool",
+        inputSchema: { type: "object", properties: { foo: { type: "string" } }, required: ["foo"] },
+      },
+    ]);
+  });
+
   it("streams text chunks to onText as they arrive", async () => {
     const provider = scriptedProvider([
       [{ type: "text", text: "Hel" }, { type: "text", text: "lo" }],

@@ -15,6 +15,7 @@ import { runResearch, withRetry } from "@chime/research";
 import { createDefaultRegistry } from "@chime/tools";
 import { allTasks, buildReport, formatHumanReadable, runEval } from "@chime/evals";
 import { renderMarkdownToAnsi } from "./markdown-ansi.ts";
+import { connectConfiguredMcpServers } from "./mcp-setup.ts";
 import { startRepl } from "./repl.tsx";
 
 try {
@@ -101,6 +102,9 @@ program
     }
     const provider = withRetry(createProvider().provider);
     const tools = createDefaultRegistry();
+    const closeMcpServers = await connectConfiguredMcpServers(cwd, tools, (message) =>
+      process.stderr.write(chalk.yellow(`[mcp] ${message}\n`)),
+    );
     const controller = new AbortController();
     const loop = new AgentLoop(provider, tools, buildSystemPrompt(cwd), {
       cwd,
@@ -112,7 +116,11 @@ program
       signal: controller.signal,
     });
 
-    await loop.run(instruction, (chunk) => process.stdout.write(chunk));
+    try {
+      await loop.run(instruction, (chunk) => process.stdout.write(chunk));
+    } finally {
+      await closeMcpServers();
+    }
     process.stdout.write("\n");
     const { inputTokens, outputTokens, costUsd } = loop.usage;
     const cost = costUsd !== undefined ? `, $${costUsd.toFixed(4)}` : "";
@@ -146,12 +154,19 @@ program
 
     const { provider, model } = createProvider();
     const tools = createDefaultRegistry();
-    await startRepl(
-      (hooks) =>
-        new AgentLoop(provider, tools, buildSystemPrompt(cwd), { cwd, initialMessages, compact: true, ...hooks }),
-      { cwd, sessionId, model },
-      { onTurnEnd: (messages) => saveSession(sessionId, cwd, messages) },
+    const closeMcpServers = await connectConfiguredMcpServers(cwd, tools, (message) =>
+      console.error(chalk.yellow(`[mcp] ${message}`)),
     );
+    try {
+      await startRepl(
+        (hooks) =>
+          new AgentLoop(provider, tools, buildSystemPrompt(cwd), { cwd, initialMessages, compact: true, ...hooks }),
+        { cwd, sessionId, model },
+        { onTurnEnd: (messages) => saveSession(sessionId, cwd, messages) },
+      );
+    } finally {
+      await closeMcpServers();
+    }
   });
 
 program.parseAsync().catch((error) => {

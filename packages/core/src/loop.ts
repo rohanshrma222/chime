@@ -68,6 +68,9 @@ export class AgentLoop {
       }
 
       const toolDefs = this.tools.list().map((tool) => {
+        if (tool.jsonSchema) {
+          return { name: tool.name, description: tool.description, inputSchema: tool.jsonSchema };
+        }
         const { $schema: _ignored, ...schema } = z.toJSONSchema(tool.inputSchema);
         return { name: tool.name, description: tool.description, inputSchema: schema };
       });
