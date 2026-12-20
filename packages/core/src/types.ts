@@ -20,6 +20,14 @@ export interface ToolDefinition {
   inputSchema: unknown;
 }
 
+export interface Usage {
+  inputTokens: number;
+  outputTokens: number;
+  /** Not every provider reports a dollar cost (e.g. Anthropic's API doesn't) — left undefined when unknown. */
+  costUsd?: number;
+}
+
 export type StreamEvent =
   | { type: "text"; text: string }
-  | { type: "tool_call"; toolCall: ToolCall };
+  | { type: "tool_call"; toolCall: ToolCall }
+  | { type: "usage"; usage: Usage };

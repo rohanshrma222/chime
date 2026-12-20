@@ -1,8 +1,10 @@
 import { z } from "zod";
 import { trimToBudget } from "./context-manager.ts";
-import type { Message, ToolCall } from "./types.ts";
+import type { Message, ToolCall, Usage } from "./types.ts";
 import type { Provider } from "./provider.ts";
 import type { Tool, ToolContext, ToolRegistry } from "./tools.ts";
+
+const zeroUsage: Usage = { inputTokens: 0, outputTokens: 0 };
 
 /** Result of validating + (if needed) confirming a tool call, before it actually runs. */
 type Preflight =
@@ -23,6 +25,8 @@ export interface AgentLoopOptions {
   cwd?: string;
   confirm?: ConfirmFn;
   onToolCall?: (call: ToolCall) => void;
+  /** Fired after each round with the running total (not just that round's delta). */
+  onUsage?: (usage: Usage) => void;
   maxRounds?: number;
   signal?: AbortSignal;
   /** Resume an existing conversation instead of starting fresh with just the system prompt. */
@@ -33,6 +37,8 @@ export interface AgentLoopOptions {
 
 export class AgentLoop {
   messages: Message[];
+  /** Cumulative token/cost usage across every round this instance has run, not just the last one. */
+  usage: Usage = { ...zeroUsage };
 
   constructor(
     private provider: Provider,
@@ -70,6 +76,14 @@ export class AgentLoop {
           onText?.(event.text);
         } else if (event.type === "tool_call") {
           toolCalls.push(event.toolCall);
+        } else if (event.type === "usage") {
+          this.usage = {
+            inputTokens: this.usage.inputTokens + event.usage.inputTokens,
+            outputTokens: this.usage.outputTokens + event.usage.outputTokens,
+            costUsd:
+              event.usage.costUsd === undefined ? this.usage.costUsd : (this.usage.costUsd ?? 0) + event.usage.costUsd,
+          };
+          this.options.onUsage?.(this.usage);
         }
       }
 

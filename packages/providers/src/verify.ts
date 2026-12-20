@@ -8,6 +8,8 @@ for await (const event of provider.stream(
 )) {
   if (event.type === "text") {
     process.stdout.write(event.text);
+  } else if (event.type === "usage") {
+    process.stdout.write(`\n[usage] ${JSON.stringify(event.usage)}`);
   }
 }
 

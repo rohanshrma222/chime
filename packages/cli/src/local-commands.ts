@@ -1,10 +1,11 @@
-import { listSessions, type SessionSummary } from "@chime/core";
+import { listSessions, type SessionSummary, type Usage } from "@chime/core";
 import { SLASH_COMMANDS } from "./slash-commands.ts";
 
 export interface LocalCommandStatus {
   cwd: string;
   sessionId: string;
   model: string;
+  usage: Usage;
 }
 
 export type LocalCommandResult =
@@ -26,10 +27,12 @@ export function formatHelp(): string {
 }
 
 export function formatStatus(status: LocalCommandStatus): string {
+  const cost = status.usage.costUsd !== undefined ? `, $${status.usage.costUsd.toFixed(4)}` : "";
   return [
     `- cwd: \`${status.cwd}\``,
     `- model: \`${status.model}\``,
     `- session: \`${status.sessionId}\``,
+    `- usage: \`${status.usage.inputTokens} in / ${status.usage.outputTokens} out${cost}\``,
   ].join("\n");
 }
 

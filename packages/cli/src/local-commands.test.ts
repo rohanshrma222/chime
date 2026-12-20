@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { formatHelp, formatSessionList, formatStatus, resolveLocalCommand } from "./local-commands.ts";
 
-const status = { cwd: "D:/projects/chime", model: "openrouter/free", sessionId: "abc123" };
+const status = {
+  cwd: "D:/projects/chime",
+  model: "openrouter/free",
+  sessionId: "abc123",
+  usage: { inputTokens: 0, outputTokens: 0 },
+};
 
 describe("formatHelp", () => {
   it("lists every known slash command and the Ctrl+J hint", () => {
@@ -21,6 +26,16 @@ describe("formatStatus", () => {
     expect(text).toContain(status.cwd);
     expect(text).toContain(status.model);
     expect(text).toContain(status.sessionId);
+  });
+
+  it("includes token usage, and a dollar cost only when the provider reported one", () => {
+    expect(formatStatus(status)).toContain("0 in / 0 out");
+    expect(formatStatus(status)).not.toContain("$");
+
+    const withCost = { ...status, usage: { inputTokens: 100, outputTokens: 20, costUsd: 0.0012 } };
+    const text = formatStatus(withCost);
+    expect(text).toContain("100 in / 20 out");
+    expect(text).toContain("$0.0012");
   });
 });
 

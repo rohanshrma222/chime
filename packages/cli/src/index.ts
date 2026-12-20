@@ -114,6 +114,9 @@ program
 
     await loop.run(instruction, (chunk) => process.stdout.write(chunk));
     process.stdout.write("\n");
+    const { inputTokens, outputTokens, costUsd } = loop.usage;
+    const cost = costUsd !== undefined ? `, $${costUsd.toFixed(4)}` : "";
+    process.stderr.write(chalk.dim(`[usage] ${inputTokens} in / ${outputTokens} out${cost}\n`));
   });
 
 program

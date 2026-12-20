@@ -100,5 +100,18 @@ export class AnthropicProvider implements Provider {
         yield { type: "tool_call", toolCall: { id: block.id, name: block.name, input: block.input as Record<string, unknown> } };
       }
     }
+
+    // input_tokens is only the uncached portion — add the cache read/write tokens back in so
+    // this reflects the full context size processed, not just what was billed at full price.
+    // Anthropic's API reports no dollar cost directly (unlike OpenRouter's usage.cost), and a
+    // hardcoded per-model price table would just drift stale, so costUsd is left undefined.
+    const { usage } = finalMessage;
+    yield {
+      type: "usage",
+      usage: {
+        inputTokens: usage.input_tokens + (usage.cache_creation_input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0),
+        outputTokens: usage.output_tokens,
+      },
+    };
   }
 }

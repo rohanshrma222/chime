@@ -98,6 +98,19 @@ export class OpenRouterProvider implements Provider {
         yield { type: "text", text: delta.content };
       }
 
+      // OpenRouter always includes full usage details on the stream's final chunk — no
+      // stream_options.include_usage needed (that field is deprecated and has no effect).
+      if (chunk.usage) {
+        yield {
+          type: "usage",
+          usage: {
+            inputTokens: chunk.usage.promptTokens,
+            outputTokens: chunk.usage.completionTokens,
+            costUsd: chunk.usage.cost ?? undefined,
+          },
+        };
+      }
+
       for (const call of delta?.toolCalls ?? []) {
         const existing = pending.get(call.index);
         pending.set(call.index, {

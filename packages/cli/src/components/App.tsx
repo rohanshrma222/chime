@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState } from "react";
 import { Box, Text, useApp, useInput } from "ink";
 import Spinner from "ink-spinner";
-import type { AgentLoop, ConfirmOutcome, Message, ToolCall } from "@chime/core";
+import type { AgentLoop, ConfirmOutcome, Message, ToolCall, Usage } from "@chime/core";
 import type { ReplHooks, ReplStatus } from "../repl.tsx";
 import { StatusBar } from "./StatusBar.tsx";
 import { ConfirmPrompt, type ConfirmState } from "./ConfirmPrompt.tsx";
@@ -38,6 +38,7 @@ export function App({ status, signal, createAgent, onTurnEnd, onQuit }: AppProps
   const [busy, setBusy] = useState(false);
   const [confirmState, setConfirmState] = useState<ConfirmState | null>(null);
   const [history, setHistory] = useState<string[]>([]);
+  const [usage, setUsage] = useState<Usage>({ inputTokens: 0, outputTokens: 0 });
   const nextId = useRef(0);
 
   // Fire-and-forget on mount; a brief "no history yet" flash on the very first render
@@ -68,7 +69,7 @@ export function App({ status, signal, createAgent, onTurnEnd, onQuit }: AppProps
   // exactly once per process.
   const agentRef = useRef<AgentLoop | null>(null);
   if (!agentRef.current) {
-    agentRef.current = createAgent({ confirm, onToolCall, signal });
+    agentRef.current = createAgent({ confirm, onToolCall, onUsage: setUsage, signal });
   }
   const agent = agentRef.current;
 
@@ -86,7 +87,7 @@ export function App({ status, signal, createAgent, onTurnEnd, onQuit }: AppProps
 
       // /help, /clear, /status, /sessions are handled here and never reach the model.
       // /exit is handled a step earlier, inside InputBar, before onSubmit is even called.
-      const local = await resolveLocalCommand(text, status);
+      const local = await resolveLocalCommand(text, { ...status, usage });
       if (local.kind === "clear") {
         setTurns([]);
         return;
@@ -119,12 +120,12 @@ export function App({ status, signal, createAgent, onTurnEnd, onQuit }: AppProps
         await onTurnEnd?.(agent.messages);
       }
     },
-    [agent, onTurnEnd, status],
+    [agent, onTurnEnd, status, usage],
   );
 
   return (
     <Box flexDirection="column">
-      <StatusBar {...status} />
+      <StatusBar {...status} usage={usage} />
       {turns.map((t) => (
         <Box key={t.id} flexDirection="column" borderStyle="round" borderColor="gray" marginY={1} paddingX={1}>
           <Text color="cyan">you › {t.you}</Text>

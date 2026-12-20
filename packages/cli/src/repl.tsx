@@ -1,10 +1,11 @@
 import { render } from "ink";
-import type { AgentLoop, ConfirmFn, Message, ToolCall } from "@chime/core";
+import type { AgentLoop, ConfirmFn, Message, ToolCall, Usage } from "@chime/core";
 import { App } from "./components/App.tsx";
 
 export interface ReplHooks {
   confirm: ConfirmFn;
   onToolCall: (call: ToolCall) => void;
+  onUsage: (usage: Usage) => void;
   signal: AbortSignal;
 }
 
