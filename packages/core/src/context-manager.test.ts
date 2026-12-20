@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { estimateTokens, trimToBudget } from "./context-manager.ts";
+import { compactToBudget, estimateTokens, trimToBudget } from "./context-manager.ts";
 import type { Message } from "./types.ts";
+import type { Provider } from "./provider.ts";
+import type { StreamEvent } from "./types.ts";
 
 describe("estimateTokens", () => {
   it("is roughly proportional to length", () => {
@@ -71,5 +73,75 @@ describe("trimToBudget", () => {
     const hasToolCall = trimmed.some((m) => m.toolCalls?.length);
     const hasToolResult = trimmed.some((m) => m.role === "tool");
     expect(hasToolCall).toBe(hasToolResult);
+  });
+});
+
+function summarizingProvider(summary: string, usage?: StreamEvent & { type: "usage" }): { provider: Provider; calls: { count: number } } {
+  const calls = { count: 0 };
+  const provider: Provider = {
+    async *stream() {
+      calls.count += 1;
+      yield { type: "text", text: summary };
+      if (usage) yield usage;
+    },
+  };
+  return { provider, calls };
+}
+
+describe("compactToBudget", () => {
+  it("is a no-op — no model call, same array — when already under budget", async () => {
+    const messages = [{ role: "system", content: "sys" } as Message, user("hi"), assistant("hello")];
+    const { provider, calls } = summarizingProvider("should never be used");
+
+    const result = await compactToBudget(provider, messages, 1000);
+
+    expect(result).toEqual(messages);
+    expect(calls.count).toBe(0);
+  });
+
+  it("replaces the dropped turns with one synthetic summary message, keeping the most recent turn intact", async () => {
+    const messages: Message[] = [
+      { role: "system", content: "sys" },
+      user("turn1 question " + "x".repeat(100)),
+      assistant("turn1 answer " + "x".repeat(100)),
+      user("turn2 question " + "x".repeat(100)),
+      assistant("turn2 answer " + "x".repeat(100)),
+    ];
+    const { provider, calls } = summarizingProvider("the earlier topic was X.");
+
+    const result = await compactToBudget(provider, messages, 60);
+
+    expect(calls.count).toBe(1);
+    expect(result[0]).toEqual(messages[0]); // system still first
+    expect(result.some((m) => m.content.includes("turn1"))).toBe(false); // replaced, not kept verbatim
+    expect(result.some((m) => m.content.includes("turn2"))).toBe(true); // most recent turn untouched
+    const summaryMessage = result[1]!;
+    expect(summaryMessage.role).toBe("user"); // not "system" — see the function's own doc comment for why
+    expect(summaryMessage.content).toContain("the earlier topic was X.");
+  });
+
+  it("never drops the single most recent turn, even if it alone exceeds budget (same invariant as trimToBudget)", async () => {
+    const messages: Message[] = [{ role: "system", content: "sys" }, user("x".repeat(10_000))];
+    const { provider, calls } = summarizingProvider("should never be used");
+
+    const result = await compactToBudget(provider, messages, 10);
+
+    expect(result).toEqual(messages);
+    expect(calls.count).toBe(0);
+  });
+
+  it("reports the summarization call's own usage through the onUsage callback", async () => {
+    const messages: Message[] = [
+      { role: "system", content: "sys" },
+      user("turn1 " + "x".repeat(200)),
+      assistant("turn1 done " + "x".repeat(200)),
+      user("turn2"),
+    ];
+    const { provider } = summarizingProvider("summary", { type: "usage", usage: { inputTokens: 50, outputTokens: 10 } });
+    const seen: unknown[] = [];
+
+    await compactToBudget(provider, messages, 30, (usage) => seen.push(usage));
+
+    expect(seen).toEqual([{ inputTokens: 50, outputTokens: 10 }]);
   });
 });

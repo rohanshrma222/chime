@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { trimToBudget } from "./context-manager.ts";
+import { compactToBudget, trimToBudget } from "./context-manager.ts";
 import type { Message, ToolCall, Usage } from "./types.ts";
 import type { Provider } from "./provider.ts";
 import type { Tool, ToolContext, ToolRegistry } from "./tools.ts";
@@ -33,6 +33,13 @@ export interface AgentLoopOptions {
   initialMessages?: Message[];
   /** Approximate token budget for what gets sent to the provider each turn. Default: 8000. */
   maxContextTokens?: number;
+  /**
+   * When the budget is exceeded, summarize the dropped turns with one extra model call instead
+   * of silently discarding them, permanently replacing them in `messages` with the summary.
+   * Off by default — it's a real extra model call (and real cost) existing callers haven't
+   * opted into (evals/benchmarks in particular want stable, comparable behavior run to run).
+   */
+  compact?: boolean;
 }
 
 export class AgentLoop {
@@ -65,7 +72,13 @@ export class AgentLoop {
         return { name: tool.name, description: tool.description, inputSchema: schema };
       });
 
-      const context = trimToBudget(this.messages, maxContextTokens);
+      // compactToBudget mutates the real, persisted history (so the model call it costs is
+      // paid once, not re-paid every round); trimToBudget only ever filtered an ephemeral copy.
+      const context = this.options.compact
+        ? (this.messages = await compactToBudget(this.provider, this.messages, maxContextTokens, (usage) =>
+            this.recordUsage(usage),
+          ))
+        : trimToBudget(this.messages, maxContextTokens);
 
       let text = "";
       const toolCalls: ToolCall[] = [];
@@ -77,13 +90,7 @@ export class AgentLoop {
         } else if (event.type === "tool_call") {
           toolCalls.push(event.toolCall);
         } else if (event.type === "usage") {
-          this.usage = {
-            inputTokens: this.usage.inputTokens + event.usage.inputTokens,
-            outputTokens: this.usage.outputTokens + event.usage.outputTokens,
-            costUsd:
-              event.usage.costUsd === undefined ? this.usage.costUsd : (this.usage.costUsd ?? 0) + event.usage.costUsd,
-          };
-          this.options.onUsage?.(this.usage);
+          this.recordUsage(event.usage);
         }
       }
 
@@ -186,5 +193,15 @@ export class AgentLoop {
     } catch (error) {
       return `Error: ${error instanceof Error ? error.message : String(error)}`;
     }
+  }
+
+  /** Shared by the main completion call and (when `compact` is on) the summarization call. */
+  private recordUsage(usage: Usage): void {
+    this.usage = {
+      inputTokens: this.usage.inputTokens + usage.inputTokens,
+      outputTokens: this.usage.outputTokens + usage.outputTokens,
+      costUsd: usage.costUsd === undefined ? this.usage.costUsd : (this.usage.costUsd ?? 0) + usage.costUsd,
+    };
+    this.options.onUsage?.(this.usage);
   }
 }

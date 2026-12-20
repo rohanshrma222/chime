@@ -147,7 +147,8 @@ program
     const { provider, model } = createProvider();
     const tools = createDefaultRegistry();
     await startRepl(
-      (hooks) => new AgentLoop(provider, tools, buildSystemPrompt(cwd), { cwd, initialMessages, ...hooks }),
+      (hooks) =>
+        new AgentLoop(provider, tools, buildSystemPrompt(cwd), { cwd, initialMessages, compact: true, ...hooks }),
       { cwd, sessionId, model },
       { onTurnEnd: (messages) => saveSession(sessionId, cwd, messages) },
     );
