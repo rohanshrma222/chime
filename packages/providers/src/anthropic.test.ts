@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
+import type Anthropic from "@anthropic-ai/sdk";
 import type { Message } from "@chime/core";
-import { toAnthropicMessages } from "./anthropic.ts";
+import { eventFromStreamEvent, eventsFromFinalMessage, toAnthropicMessages } from "./anthropic.ts";
 
 describe("toAnthropicMessages", () => {
   it("drops the system message — Anthropic sends it via the top-level `system` field instead", () => {
@@ -71,5 +72,72 @@ describe("toAnthropicMessages", () => {
       { role: "user", content: "thanks" },
       { role: "user", content: [{ type: "tool_result", tool_use_id: "call-b", content: "done:b" }] },
     ]);
+  });
+});
+
+describe("eventFromStreamEvent", () => {
+  it("turns a text_delta content_block_delta into a text StreamEvent", () => {
+    const event = {
+      type: "content_block_delta",
+      index: 0,
+      delta: { type: "text_delta", text: "hi" },
+    } as Anthropic.MessageStreamEvent;
+
+    expect(eventFromStreamEvent(event)).toEqual({ type: "text", text: "hi" });
+  });
+
+  it("ignores every other stream event kind", () => {
+    const events = [
+      { type: "message_start" },
+      { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+      { type: "content_block_delta", index: 0, delta: { type: "input_json_delta", partial_json: "{}" } },
+      { type: "content_block_stop", index: 0 },
+      { type: "message_stop" },
+    ] as Anthropic.MessageStreamEvent[];
+
+    for (const event of events) {
+      expect(eventFromStreamEvent(event)).toBeUndefined();
+    }
+  });
+});
+
+describe("eventsFromFinalMessage", () => {
+  function finalMessage(content: unknown[], usage: Partial<Anthropic.Usage> = {}): Anthropic.Message {
+    return {
+      content,
+      usage: { input_tokens: 10, output_tokens: 5, ...usage },
+    } as Anthropic.Message;
+  }
+
+  it("yields a tool_call event per tool_use block, then a usage event", () => {
+    const message = finalMessage([
+      { type: "text", text: "Let me check.", citations: [] },
+      { type: "tool_use", id: "call-1", name: "echo", input: { text: "hi" } },
+    ]);
+
+    expect([...eventsFromFinalMessage(message)]).toEqual([
+      { type: "tool_call", toolCall: { id: "call-1", name: "echo", input: { text: "hi" } } },
+      { type: "usage", usage: { inputTokens: 10, outputTokens: 5 } },
+    ]);
+  });
+
+  it("yields only the usage event when there are no tool_use blocks", () => {
+    const message = finalMessage([{ type: "text", text: "Hello!", citations: [] }]);
+
+    expect([...eventsFromFinalMessage(message)]).toEqual([{ type: "usage", usage: { inputTokens: 10, outputTokens: 5 } }]);
+  });
+
+  it("folds cache creation and cache read tokens into inputTokens, since both were real context processed", () => {
+    const message = finalMessage([], { input_tokens: 10, cache_creation_input_tokens: 100, cache_read_input_tokens: 200 });
+
+    expect([...eventsFromFinalMessage(message)]).toEqual([{ type: "usage", usage: { inputTokens: 310, outputTokens: 5 } }]);
+  });
+
+  it("never reports a dollar cost — Anthropic's API doesn't provide one", () => {
+    const message = finalMessage([]);
+    const [usageEvent] = [...eventsFromFinalMessage(message)];
+
+    expect(usageEvent).toMatchObject({ type: "usage" });
+    expect((usageEvent as { usage: { costUsd?: number } }).usage.costUsd).toBeUndefined();
   });
 });

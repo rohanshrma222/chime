@@ -58,6 +58,37 @@ export function toAnthropicMessages(messages: Message[]): AnthropicMessage[] {
   return result;
 }
 
+/** Pure parse of one raw stream event into a Chime StreamEvent, or nothing if it's a kind this provider ignores. */
+export function eventFromStreamEvent(event: Anthropic.MessageStreamEvent): StreamEvent | undefined {
+  if (event.type === "content_block_delta" && event.delta.type === "text_delta") {
+    return { type: "text", text: event.delta.text };
+  }
+  return undefined;
+}
+
+/** Pure parse of the completed response into its tool_call(s) and final usage — everything
+ * that's only knowable once the whole message has arrived, not from any single delta. */
+export function* eventsFromFinalMessage(finalMessage: Anthropic.Message): Generator<StreamEvent> {
+  for (const block of finalMessage.content) {
+    if (block.type === "tool_use") {
+      yield { type: "tool_call", toolCall: { id: block.id, name: block.name, input: block.input as Record<string, unknown> } };
+    }
+  }
+
+  // input_tokens is only the uncached portion — add the cache read/write tokens back in so
+  // this reflects the full context size processed, not just what was billed at full price.
+  // Anthropic's API reports no dollar cost directly (unlike OpenRouter's usage.cost), and a
+  // hardcoded per-model price table would just drift stale, so costUsd is left undefined.
+  const { usage } = finalMessage;
+  yield {
+    type: "usage",
+    usage: {
+      inputTokens: usage.input_tokens + (usage.cache_creation_input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0),
+      outputTokens: usage.output_tokens,
+    },
+  };
+}
+
 export class AnthropicProvider implements Provider {
   private client: Anthropic;
 
@@ -92,29 +123,12 @@ export class AnthropicProvider implements Provider {
     );
 
     for await (const event of anthropicStream) {
-      if (event.type === "content_block_delta" && event.delta.type === "text_delta") {
-        yield { type: "text", text: event.delta.text };
+      const parsed = eventFromStreamEvent(event);
+      if (parsed) {
+        yield parsed;
       }
     }
 
-    const finalMessage = await anthropicStream.finalMessage();
-    for (const block of finalMessage.content) {
-      if (block.type === "tool_use") {
-        yield { type: "tool_call", toolCall: { id: block.id, name: block.name, input: block.input as Record<string, unknown> } };
-      }
-    }
-
-    // input_tokens is only the uncached portion — add the cache read/write tokens back in so
-    // this reflects the full context size processed, not just what was billed at full price.
-    // Anthropic's API reports no dollar cost directly (unlike OpenRouter's usage.cost), and a
-    // hardcoded per-model price table would just drift stale, so costUsd is left undefined.
-    const { usage } = finalMessage;
-    yield {
-      type: "usage",
-      usage: {
-        inputTokens: usage.input_tokens + (usage.cache_creation_input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0),
-        outputTokens: usage.output_tokens,
-      },
-    };
+    yield* eventsFromFinalMessage(await anthropicStream.finalMessage());
   }
 }

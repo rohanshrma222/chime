@@ -10,7 +10,7 @@ import type { Message, Provider, StreamEvent, ToolDefinition } from "@chime/core
 // and to return the same chunked tool_calls delta shape this provider already parses.
 export const MODEL = "openrouter/free";
 
-interface PendingToolCall {
+export interface PendingToolCall {
   id: string;
   name: string;
   arguments: string;
@@ -56,6 +56,46 @@ function parseArguments(text: string): { input: Record<string, unknown>; parseEr
   }
 }
 
+/** Pure parse of one stream chunk into its events, mutating `pending`'s accumulating tool-call
+ * deltas in place — tool call arguments can arrive split across many chunks, keyed by index. */
+export function* parseChunk(chunk: ChatStreamChunk, pending: Map<number, PendingToolCall>): Generator<StreamEvent> {
+  const delta = chunk.choices[0]?.delta;
+
+  if (delta?.content) {
+    yield { type: "text", text: delta.content };
+  }
+
+  // OpenRouter always includes full usage details on the stream's final chunk — no
+  // stream_options.include_usage needed (that field is deprecated and has no effect).
+  if (chunk.usage) {
+    yield {
+      type: "usage",
+      usage: {
+        inputTokens: chunk.usage.promptTokens,
+        outputTokens: chunk.usage.completionTokens,
+        costUsd: chunk.usage.cost ?? undefined,
+      },
+    };
+  }
+
+  for (const call of delta?.toolCalls ?? []) {
+    const existing = pending.get(call.index);
+    pending.set(call.index, {
+      id: call.id ?? existing?.id ?? "",
+      name: call.function?.name ?? existing?.name ?? "",
+      arguments: (existing?.arguments ?? "") + (call.function?.arguments ?? ""),
+    });
+  }
+}
+
+/** Pure parse of the accumulated tool-call deltas into finished tool_call events, once the
+ * stream has ended and nothing more will arrive for any of them. */
+export function* finalizeToolCalls(pending: Map<number, PendingToolCall>): Generator<StreamEvent> {
+  for (const call of pending.values()) {
+    yield { type: "tool_call", toolCall: { id: call.id, name: call.name, ...parseArguments(call.arguments) } };
+  }
+}
+
 export class OpenRouterProvider implements Provider {
   private client: OpenRouter;
 
@@ -91,41 +131,13 @@ export class OpenRouterProvider implements Provider {
     );
 
     const eventStream = response as EventStream<ChatStreamChunk>;
-  
+
     const pending = new Map<number, PendingToolCall>();
 
     for await (const chunk of eventStream) {
-      const delta = chunk.choices[0]?.delta;
-
-      if (delta?.content) {
-        yield { type: "text", text: delta.content };
-      }
-
-      // OpenRouter always includes full usage details on the stream's final chunk — no
-      // stream_options.include_usage needed (that field is deprecated and has no effect).
-      if (chunk.usage) {
-        yield {
-          type: "usage",
-          usage: {
-            inputTokens: chunk.usage.promptTokens,
-            outputTokens: chunk.usage.completionTokens,
-            costUsd: chunk.usage.cost ?? undefined,
-          },
-        };
-      }
-
-      for (const call of delta?.toolCalls ?? []) {
-        const existing = pending.get(call.index);
-        pending.set(call.index, {
-          id: call.id ?? existing?.id ?? "",
-          name: call.function?.name ?? existing?.name ?? "",
-          arguments: (existing?.arguments ?? "") + (call.function?.arguments ?? ""),
-        });
-      }
+      yield* parseChunk(chunk, pending);
     }
 
-    for (const call of pending.values()) {
-      yield { type: "tool_call", toolCall: { id: call.id, name: call.name, ...parseArguments(call.arguments) } };
-    }
+    yield* finalizeToolCalls(pending);
   }
 }
