@@ -243,6 +243,43 @@ describe("AgentLoop tool handling", () => {
     expect(streamCalls).toBe(1);
   });
 
+  it("passes its abort signal into provider.stream, so an in-flight call can actually be cancelled", async () => {
+    const controller = new AbortController();
+    let seenSignal: AbortSignal | undefined;
+    const provider: Provider = {
+      async *stream(_messages, _tools, signal) {
+        seenSignal = signal;
+        yield { type: "text", text: "ok" };
+      },
+    };
+    const loop = new AgentLoop(provider, new ToolRegistry(), "sys", { signal: controller.signal });
+
+    await loop.run("go");
+
+    expect(seenSignal).toBe(controller.signal);
+  });
+
+  it("passes its abort signal into the ToolContext a tool's execute() receives", async () => {
+    const controller = new AbortController();
+    let seenSignal: AbortSignal | undefined;
+    const provider = scriptedProvider([[toolCall("echo", { text: "x" })], [{ type: "text", text: "end" }]]);
+    const registry = new ToolRegistry();
+    registry.register({
+      name: "echo",
+      description: "d",
+      inputSchema: z.object({ text: z.string() }),
+      async execute(_args, ctx) {
+        seenSignal = ctx.signal;
+        return "ran";
+      },
+    });
+
+    const loop = new AgentLoop(provider, registry, "sys", { signal: controller.signal });
+    await loop.run("go");
+
+    expect(seenSignal).toBe(controller.signal);
+  });
+
   it("resumes from initialMessages instead of starting a fresh system message", async () => {
     const provider = scriptedProvider([[{ type: "text", text: "continuing" }]]);
     const registry = new ToolRegistry();

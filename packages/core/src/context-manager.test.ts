@@ -144,4 +144,25 @@ describe("compactToBudget", () => {
 
     expect(seen).toEqual([{ inputTokens: 50, outputTokens: 10 }]);
   });
+
+  it("forwards its signal into the summarization call's provider.stream", async () => {
+    const messages: Message[] = [
+      { role: "system", content: "sys" },
+      user("turn1 " + "x".repeat(200)),
+      assistant("turn1 done " + "x".repeat(200)),
+      user("turn2"),
+    ];
+    const controller = new AbortController();
+    let seenSignal: AbortSignal | undefined;
+    const provider: Provider = {
+      async *stream(_messages, _tools, signal) {
+        seenSignal = signal;
+        yield { type: "text", text: "summary" };
+      },
+    };
+
+    await compactToBudget(provider, messages, 30, undefined, controller.signal);
+
+    expect(seenSignal).toBe(controller.signal);
+  });
 });

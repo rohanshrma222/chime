@@ -106,6 +106,7 @@ export async function compactToBudget(
   messages: Message[],
   maxTokens: number,
   onUsage?: (usage: Usage) => void,
+  signal?: AbortSignal,
 ): Promise<Message[]> {
   const { kept, dropped } = splitToBudget(messages, maxTokens);
   if (dropped.length === 0) {
@@ -119,6 +120,7 @@ export async function compactToBudget(
       { role: "user", content: renderForSummary(dropped) },
     ],
     [],
+    signal,
   )) {
     if (event.type === "text") {
       summary += event.text;

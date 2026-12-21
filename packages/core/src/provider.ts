@@ -4,5 +4,6 @@ export interface Provider {
     stream(
         messages: Message[],
         tools: ToolDefinition[],
+        signal?: AbortSignal,
     ): AsyncIterable<StreamEvent>;
 }

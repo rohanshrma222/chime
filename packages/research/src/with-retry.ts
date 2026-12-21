@@ -33,13 +33,13 @@ function wait(ms: number): Promise<void> {
  */
 export function withRetry(provider: Provider, { retries = 3, delayMs = 20_000 } = {}): Provider {
   return {
-    async *stream(messages: Message[], tools: ToolDefinition[]): AsyncIterable<StreamEvent> {
+    async *stream(messages: Message[], tools: ToolDefinition[], signal?: AbortSignal): AsyncIterable<StreamEvent> {
       for (let attempt = 0; ; attempt++) {
         try {
-          yield* provider.stream(messages, tools);
+          yield* provider.stream(messages, tools, signal);
           return;
         } catch (error) {
-          if (isDailyQuotaExhausted(error) || !isRateLimited(error) || attempt >= retries) {
+          if (signal?.aborted || isDailyQuotaExhausted(error) || !isRateLimited(error) || attempt >= retries) {
             throw error;
           }
           await wait(delayMs);

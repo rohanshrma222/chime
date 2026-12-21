@@ -166,6 +166,33 @@ describe("run_shell", () => {
     expect(result).toMatch(/^Timed out and was killed after 1s/);
     expect(Date.now() - started).toBeLessThan(10_000);
   });
+
+  it("never spawns when the signal is already aborted", async () => {
+    const controller = new AbortController();
+    controller.abort();
+
+    const result = await runShellTool.execute(
+      { command: 'node -e "console.log(\'should not run\')"' },
+      { ...ctx(), signal: controller.signal },
+    );
+
+    expect(result).toBe("Aborted before it started running.");
+  });
+
+  it("kills a running command as soon as the signal aborts, well before its own timeout", async () => {
+    const controller = new AbortController();
+    const started = Date.now();
+
+    const run = runShellTool.execute(
+      { command: 'node -e "setTimeout(() => {}, 60000)"', timeout_seconds: 60 },
+      { ...ctx(), signal: controller.signal },
+    );
+    setTimeout(() => controller.abort(), 50);
+
+    const result = await run;
+    expect(result).toMatch(/^Aborted and killed/);
+    expect(Date.now() - started).toBeLessThan(10_000);
+  });
 });
 
 describe("createDefaultRegistry", () => {

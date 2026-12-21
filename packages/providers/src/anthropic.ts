@@ -71,22 +71,25 @@ export class AnthropicProvider implements Provider {
     this.client = new Anthropic({ apiKey });
   }
 
-  async *stream(messages: Message[], tools: ToolDefinition[]): AsyncIterable<StreamEvent> {
+  async *stream(messages: Message[], tools: ToolDefinition[], signal?: AbortSignal): AsyncIterable<StreamEvent> {
     const system = messages[0]?.role === "system" ? messages[0].content : undefined;
 
-    const anthropicStream = this.client.messages.stream({
-      model: this.model,
-      max_tokens: 64000,
-      // Claude Opus 5.5 can't disable thinking outright (every effort level 400s on
-      // `{type: "disabled"}`) — omitting `thinking` runs adaptive, and low effort keeps
-      // it minimal, which is the documented way to get a fast, simple tool-use loop.
-      output_config: { effort: "low" },
-      ...(system ? { system } : {}),
-      ...(tools.length > 0
-        ? { tools: tools.map((tool) => ({ name: tool.name, description: tool.description, input_schema: tool.inputSchema as Anthropic.Tool["input_schema"] })) }
-        : {}),
-      messages: toAnthropicMessages(messages),
-    });
+    const anthropicStream = this.client.messages.stream(
+      {
+        model: this.model,
+        max_tokens: 64000,
+        // Claude Opus 5.5 can't disable thinking outright (every effort level 400s on
+        // `{type: "disabled"}`) — omitting `thinking` runs adaptive, and low effort keeps
+        // it minimal, which is the documented way to get a fast, simple tool-use loop.
+        output_config: { effort: "low" },
+        ...(system ? { system } : {}),
+        ...(tools.length > 0
+          ? { tools: tools.map((tool) => ({ name: tool.name, description: tool.description, input_schema: tool.inputSchema as Anthropic.Tool["input_schema"] })) }
+          : {}),
+        messages: toAnthropicMessages(messages),
+      },
+      signal ? { signal } : undefined,
+    );
 
     for await (const event of anthropicStream) {
       if (event.type === "content_block_delta" && event.delta.type === "text_delta") {

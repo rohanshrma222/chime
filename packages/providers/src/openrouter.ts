@@ -66,26 +66,29 @@ export class OpenRouterProvider implements Provider {
     this.client = new OpenRouter({ apiKey });
   }
 
-  async *stream(messages: Message[], tools: ToolDefinition[]): AsyncIterable<StreamEvent> {
-    const response = await this.client.chat.send({
-      chatRequest: {
-        model: MODEL,
-        stream: true,
-        messages: messages.map(toChatMessage),
-        ...(tools.length > 0
-          ? {
-              tools: tools.map((tool) => ({
-                type: "function" as const,
-                function: {
-                  name: tool.name,
-                  description: tool.description,
-                  parameters: tool.inputSchema as Record<string, unknown>,
-                },
-              })),
-            }
-          : {}),
+  async *stream(messages: Message[], tools: ToolDefinition[], signal?: AbortSignal): AsyncIterable<StreamEvent> {
+    const response = await this.client.chat.send(
+      {
+        chatRequest: {
+          model: MODEL,
+          stream: true,
+          messages: messages.map(toChatMessage),
+          ...(tools.length > 0
+            ? {
+                tools: tools.map((tool) => ({
+                  type: "function" as const,
+                  function: {
+                    name: tool.name,
+                    description: tool.description,
+                    parameters: tool.inputSchema as Record<string, unknown>,
+                  },
+                })),
+              }
+            : {}),
+        },
       },
-    });
+      signal ? { signal } : undefined,
+    );
 
     const eventStream = response as EventStream<ChatStreamChunk>;
   

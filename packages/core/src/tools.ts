@@ -2,6 +2,10 @@
 
 export interface ToolContext {
     cwd: string;
+    /** Set when the run that triggered this tool call can be aborted (e.g. Ctrl+C) — a tool that
+     * can take a while (a shell command) should check/listen to it and stop early rather than
+     * running to completion regardless. */
+    signal?: AbortSignal;
 }
 
 export interface Tool<TArgs = any> {

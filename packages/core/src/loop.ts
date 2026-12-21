@@ -78,15 +78,19 @@ export class AgentLoop {
       // compactToBudget mutates the real, persisted history (so the model call it costs is
       // paid once, not re-paid every round); trimToBudget only ever filtered an ephemeral copy.
       const context = this.options.compact
-        ? (this.messages = await compactToBudget(this.provider, this.messages, maxContextTokens, (usage) =>
-            this.recordUsage(usage),
+        ? (this.messages = await compactToBudget(
+            this.provider,
+            this.messages,
+            maxContextTokens,
+            (usage) => this.recordUsage(usage),
+            this.options.signal,
           ))
         : trimToBudget(this.messages, maxContextTokens);
 
       let text = "";
       const toolCalls: ToolCall[] = [];
 
-      for await (const event of this.provider.stream(context, toolDefs)) {
+      for await (const event of this.provider.stream(context, toolDefs, this.options.signal)) {
         if (event.type === "text") {
           text += event.text;
           onText?.(event.text);
@@ -154,7 +158,7 @@ export class AgentLoop {
       return { ready: false, output: `Error: invalid arguments for "${call.name}":\n${z.prettifyError(parsed.error)}` };
     }
 
-    const ctx = { cwd: this.options.cwd ?? process.cwd() };
+    const ctx = { cwd: this.options.cwd ?? process.cwd(), signal: this.options.signal };
 
     if (tool.requiresConfirmation) {
       if (!this.options.confirm) {

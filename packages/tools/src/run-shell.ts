@@ -51,12 +51,17 @@ export const runShellTool: Tool<z.infer<typeof schema>> = {
   execute({ command, timeout_seconds }, ctx) {
     const timeoutSeconds = timeout_seconds ?? DEFAULT_TIMEOUT_SECONDS;
 
+    if (ctx.signal?.aborted) {
+      return Promise.resolve("Aborted before it started running.");
+    }
+
     return new Promise((resolve) => {
       const { OPENROUTER_API_KEY: _secret, ...env } = process.env;
       const child = spawn(command, { cwd: ctx.cwd, env, shell: true, stdio: ["ignore", "pipe", "pipe"] });
 
       let output = "";
       let timedOut = false;
+      let aborted = false;
       const collect = (chunk: Buffer) => {
         if (output.length < MAX_CAPTURE_CHARS) {
           output += chunk.toString();
@@ -70,13 +75,23 @@ export const runShellTool: Tool<z.infer<typeof schema>> = {
         killTree(child.pid);
       }, timeoutSeconds * 1000);
 
-      child.on("error", (error) => {
+      const onAbort = () => {
+        aborted = true;
+        killTree(child.pid);
+      };
+      ctx.signal?.addEventListener("abort", onAbort);
+      const cleanup = () => {
         clearTimeout(timer);
+        ctx.signal?.removeEventListener("abort", onAbort);
+      };
+
+      child.on("error", (error) => {
+        cleanup();
         resolve(`Error: ${error.message}`);
       });
       child.on("close", (code) => {
-        clearTimeout(timer);
-        const status = timedOut ? `Timed out and was killed after ${timeoutSeconds}s` : `Exit code ${code}`;
+        cleanup();
+        const status = aborted ? "Aborted and killed" : timedOut ? `Timed out and was killed after ${timeoutSeconds}s` : `Exit code ${code}`;
         resolve(`${status}\n${clip(output)}`);
       });
     });
