@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type Anthropic from "@anthropic-ai/sdk";
 import type { Message } from "@chime/core";
-import { eventFromStreamEvent, eventsFromFinalMessage, toAnthropicMessages } from "./anthropic.ts";
+import { eventFromStreamEvent, eventsFromFinalMessage, toAnthropicMessages, withMessageCaching, withSystemCaching } from "./anthropic.ts";
 
 describe("toAnthropicMessages", () => {
   it("drops the system message — Anthropic sends it via the top-level `system` field instead", () => {
@@ -72,6 +72,56 @@ describe("toAnthropicMessages", () => {
       { role: "user", content: "thanks" },
       { role: "user", content: [{ type: "tool_result", tool_use_id: "call-b", content: "done:b" }] },
     ]);
+  });
+});
+
+describe("withSystemCaching", () => {
+  it("wraps the system prompt in a single cached text block", () => {
+    expect(withSystemCaching("be helpful")).toEqual([
+      { type: "text", text: "be helpful", cache_control: { type: "ephemeral" } },
+    ]);
+  });
+});
+
+describe("withMessageCaching", () => {
+  it("adds a cache breakpoint to a plain string message by converting it to a text block", () => {
+    const messages = toAnthropicMessages([{ role: "user", content: "hi" }]);
+
+    expect(withMessageCaching(messages)).toEqual([
+      { role: "user", content: [{ type: "text", text: "hi", cache_control: { type: "ephemeral" } }] },
+    ]);
+  });
+
+  it("adds the breakpoint to the last block of an already-block-array message, leaving earlier blocks untouched", () => {
+    const messages = toAnthropicMessages([
+      { role: "assistant", content: "Let me check.", toolCalls: [{ id: "call-1", name: "echo", input: { text: "hi" } }] },
+    ]);
+
+    expect(withMessageCaching(messages)).toEqual([
+      {
+        role: "assistant",
+        content: [
+          { type: "text", text: "Let me check." },
+          { type: "tool_use", id: "call-1", name: "echo", input: { text: "hi" }, cache_control: { type: "ephemeral" } },
+        ],
+      },
+    ]);
+  });
+
+  it("only touches the last message, leaving every earlier message exactly as it was", () => {
+    const messages = toAnthropicMessages([
+      { role: "user", content: "first" },
+      { role: "assistant", content: "second" },
+    ]);
+
+    expect(withMessageCaching(messages)).toEqual([
+      { role: "user", content: "first" },
+      { role: "assistant", content: [{ type: "text", text: "second", cache_control: { type: "ephemeral" } }] },
+    ]);
+  });
+
+  it("returns an empty array as-is", () => {
+    expect(withMessageCaching([])).toEqual([]);
   });
 });
 

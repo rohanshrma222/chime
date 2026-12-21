@@ -58,6 +58,42 @@ export function toAnthropicMessages(messages: Message[]): AnthropicMessage[] {
   return result;
 }
 
+/**
+ * Marks a cache_control breakpoint on a block, telling Anthropic to cache everything in the
+ * request up to and including that block. One breakpoint on the (static, never-changing-mid-
+ * conversation) system prompt caches it and the tools array that precedes it in the request as
+ * one unit; one more on the last message caches the whole, ever-growing conversation history up
+ * to the current turn — only the brand-new turn's tokens are billed at full price each round.
+ */
+const CACHE_CONTROL = { type: "ephemeral" as const };
+
+export function withSystemCaching(system: string): Anthropic.TextBlockParam[] {
+  return [{ type: "text", text: system, cache_control: CACHE_CONTROL }];
+}
+
+export function withMessageCaching(messages: AnthropicMessage[]): AnthropicMessage[] {
+  if (messages.length === 0) {
+    return messages;
+  }
+  const lastIndex = messages.length - 1;
+  const lastMessage = messages[lastIndex]!;
+  const content = lastMessage.content;
+  // toAnthropicMessages only ever produces text/tool_use/tool_result blocks, every one of
+  // which Anthropic's API accepts a cache_control breakpoint on — manipulated loosely here
+  // and cast back once at the end, rather than fighting the SDK's full ContentBlockParam
+  // union (most of which — redacted-thinking blocks, browser state, etc. — this file never
+  // produces and isn't relevant to what's actually being built).
+  const blocks: Array<Record<string, unknown>> =
+    typeof content === "string" ? [{ type: "text", text: content }] : [...(content as unknown as Array<Record<string, unknown>>)];
+  const blockIndex = blocks.length - 1;
+  const lastBlock = blocks[blockIndex];
+  if (lastBlock === undefined) {
+    return messages;
+  }
+  blocks[blockIndex] = { ...lastBlock, cache_control: CACHE_CONTROL };
+  return [...messages.slice(0, lastIndex), { ...lastMessage, content: blocks } as unknown as AnthropicMessage];
+}
+
 /** Pure parse of one raw stream event into a Chime StreamEvent, or nothing if it's a kind this provider ignores. */
 export function eventFromStreamEvent(event: Anthropic.MessageStreamEvent): StreamEvent | undefined {
   if (event.type === "content_block_delta" && event.delta.type === "text_delta") {
@@ -113,11 +149,11 @@ export class AnthropicProvider implements Provider {
         // `{type: "disabled"}`) — omitting `thinking` runs adaptive, and low effort keeps
         // it minimal, which is the documented way to get a fast, simple tool-use loop.
         output_config: { effort: "low" },
-        ...(system ? { system } : {}),
+        ...(system ? { system: withSystemCaching(system) } : {}),
         ...(tools.length > 0
           ? { tools: tools.map((tool) => ({ name: tool.name, description: tool.description, input_schema: tool.inputSchema as Anthropic.Tool["input_schema"] })) }
           : {}),
-        messages: toAnthropicMessages(messages),
+        messages: withMessageCaching(toAnthropicMessages(messages)),
       },
       signal ? { signal } : undefined,
     );
