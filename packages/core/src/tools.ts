@@ -1,4 +1,4 @@
- import type { ZodSchema } from "zod";
+ import { z, type ZodSchema } from "zod";
 
 export interface ToolContext {
     cwd: string;
@@ -30,8 +30,27 @@ export interface Tool<TArgs = any> {
      * to reason about instead of interleaving parallel and sequential calls within one round.
      */
     sequential?: boolean;
+    /**
+     * If true, this tool's schema is never serialized into the model's `tools` array — it's
+     * only discoverable through `search_tools`. Keeps prompt size down as the number of
+     * registered tools grows (MCP servers in particular can add many at once); meant for
+     * tools the model needs rarely, not for ones it needs on every turn.
+     */
+    lazy?: boolean;
     preview?(args: TArgs, ctx: ToolContext): string | Promise<string>;
     execute(args: TArgs, ctx: ToolContext): Promise<string>;
+}
+
+/** The JSON Schema to send the model for this tool — `jsonSchema` verbatim when the tool
+ * provides one (its real schema came from elsewhere, e.g. an MCP server), otherwise derived
+ * from `inputSchema` via `z.toJSONSchema` with the `$schema` key stripped (redundant on every
+ * entry of a request that already declares it doesn't need repeating per tool). */
+export function toolSchema(tool: Tool): Record<string, unknown> {
+    if (tool.jsonSchema) {
+        return tool.jsonSchema;
+    }
+    const { $schema: _ignored, ...schema } = z.toJSONSchema(tool.inputSchema);
+    return schema;
 }
 
 export class ToolRegistry {
@@ -47,5 +66,20 @@ export class ToolRegistry {
 
     list(): Tool[]{
         return [...this.tools.values()];
+    }
+
+    /** Tools to actually advertise to the model each round — everything except `lazy` ones,
+     * which stay hidden until found through `search_tools`. */
+    listVisible(): Tool[] {
+        return this.list().filter((tool) => !tool.lazy);
+    }
+
+    /** Case-insensitive substring match over name + description, so `search_tools` can find a
+     * lazy tool by what it does without requiring its exact name up front. */
+    search(query: string): Tool[] {
+        const needle = query.toLowerCase();
+        return this.list()
+            .filter((tool) => tool.name.toLowerCase().includes(needle) || tool.description.toLowerCase().includes(needle))
+            .sort((a, b) => a.name.localeCompare(b.name));
     }
 }

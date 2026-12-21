@@ -1,6 +1,8 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { ToolRegistry } from "@chime/core";
+import { z } from "zod";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createDefaultRegistry } from "./index.ts";
 import { editFileTool } from "./edit-file.ts";
@@ -9,6 +11,7 @@ import { listDirTool } from "./list-dir.ts";
 import { resolveInside } from "./paths.ts";
 import { readFileTool } from "./read-file.ts";
 import { runShellTool } from "./run-shell.ts";
+import { createSearchToolsTool } from "./search-tools.ts";
 
 let dir: string;
 const ctx = () => ({ cwd: dir });
@@ -226,13 +229,82 @@ describe("run_shell", () => {
   });
 });
 
+describe("search_tools", () => {
+  function registryWithOneLazyTool() {
+    const registry = new ToolRegistry();
+    registry.register({
+      name: "fetch_widget",
+      description: "Fetches a widget by id from the inventory system",
+      inputSchema: z.object({ id: z.string() }),
+      lazy: true,
+      async execute() {
+        return "widget";
+      },
+    });
+    registry.register({
+      name: "always_visible",
+      description: "Not lazy, always in the tools array",
+      inputSchema: z.object({}),
+      async execute() {
+        return "ok";
+      },
+    });
+    return registry;
+  }
+
+  it("finds a lazy tool by a keyword in its description, even though it isn't in listVisible", () => {
+    const registry = registryWithOneLazyTool();
+    expect(registry.listVisible().map((tool) => tool.name)).toEqual(["always_visible"]);
+
+    const search = createSearchToolsTool(registry);
+    return search.execute({ query: "widget" }, ctx()).then((result) => {
+      expect(result).toContain("fetch_widget");
+      expect(result).toContain("Fetches a widget by id");
+      expect(result).toContain('"id"'); // the schema is embedded so the model can call it correctly
+    });
+  });
+
+  it("reports no matches instead of an empty string", async () => {
+    const search = createSearchToolsTool(registryWithOneLazyTool());
+    expect(await search.execute({ query: "nothing-like-this-exists" }, ctx())).toBe('No tools matched "nothing-like-this-exists".');
+  });
+
+  it("sees a tool registered into the same registry after the search tool itself was created", async () => {
+    const registry = new ToolRegistry();
+    const search = createSearchToolsTool(registry);
+
+    registry.register({
+      name: "late_tool",
+      description: "registered after search_tools was built",
+      inputSchema: z.object({}),
+      lazy: true,
+      async execute() {
+        return "ok";
+      },
+    });
+
+    expect(await search.execute({ query: "late" }, ctx())).toContain("late_tool");
+  });
+});
+
 describe("createDefaultRegistry", () => {
-  it("registers all five tools", () => {
+  it("registers all five built-in tools plus search_tools", () => {
     expect(
       createDefaultRegistry()
         .list()
         .map((tool) => tool.name)
         .sort(),
-    ).toEqual(["edit_file", "grep", "list_dir", "read_file", "run_shell"]);
+    ).toEqual(["edit_file", "grep", "list_dir", "read_file", "run_shell", "search_tools"]);
+  });
+
+  it("keeps every built-in tool visible — none of them are lazy", () => {
+    expect(createDefaultRegistry().listVisible().map((tool) => tool.name).sort()).toEqual([
+      "edit_file",
+      "grep",
+      "list_dir",
+      "read_file",
+      "run_shell",
+      "search_tools",
+    ]);
   });
 });

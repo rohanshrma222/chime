@@ -47,6 +47,11 @@ export async function wrapMcpClient(serverName: string, client: Client): Promise
       // Unknown provenance, unknown side effects — always confirm, same default stance as
       // this project's own side-effecting built-in tools (run_shell, edit_file).
       requiresConfirmation: true,
+      // MCP servers can register many tools at once; never serializing their schemas into
+      // every request by default keeps prompt size from growing with the number of connected
+      // servers — the model finds them through search_tools instead, on the rare turn it
+      // actually needs one.
+      lazy: true,
       preview: (args) => `${serverTool.name}(${JSON.stringify(args)})`,
       async execute(args) {
         try {

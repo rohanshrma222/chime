@@ -84,6 +84,49 @@ describe("AgentLoop", () => {
     ]);
   });
 
+  it("never sends a lazy tool's schema to the provider, but still lets it be called by name", async () => {
+    let seenToolDefs: unknown;
+    let round = 0;
+    const provider: Provider = {
+      async *stream(_messages, toolDefs) {
+        seenToolDefs = toolDefs;
+        if (round === 0) {
+          round += 1;
+          yield { type: "tool_call", toolCall: { id: "1", name: "hidden_tool", input: {} } };
+        } else {
+          yield { type: "text", text: "done" };
+        }
+      },
+    };
+
+    const tools = new ToolRegistry();
+    tools.register({
+      name: "hidden_tool",
+      description: "only discoverable via search_tools",
+      inputSchema: z.object({}),
+      lazy: true,
+      async execute() {
+        return "ran anyway";
+      },
+    });
+    tools.register({
+      name: "visible_tool",
+      description: "always advertised",
+      inputSchema: z.object({}),
+      async execute() {
+        return "ran";
+      },
+    });
+
+    const loop = new AgentLoop(provider, tools, "You are a test agent.");
+    await loop.run("Hi");
+
+    expect(seenToolDefs).toEqual([
+      { name: "visible_tool", description: "always advertised", inputSchema: { type: "object", properties: {}, additionalProperties: false } },
+    ]);
+    expect(loop.messages.find((m) => m.role === "tool")?.content).toBe("ran anyway");
+  });
+
   it("streams text chunks to onText as they arrive", async () => {
     const provider = scriptedProvider([
       [{ type: "text", text: "Hel" }, { type: "text", text: "lo" }],

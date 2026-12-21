@@ -2,7 +2,7 @@ import { z } from "zod";
 import { compactToBudget, trimToBudget } from "./context-manager.ts";
 import type { Message, ToolCall, Usage } from "./types.ts";
 import type { Provider } from "./provider.ts";
-import type { Tool, ToolContext, ToolRegistry } from "./tools.ts";
+import { toolSchema, type Tool, type ToolContext, type ToolRegistry } from "./tools.ts";
 
 const zeroUsage: Usage = { inputTokens: 0, outputTokens: 0 };
 
@@ -67,13 +67,9 @@ export class AgentLoop {
         throw new Error("Aborted.");
       }
 
-      const toolDefs = this.tools.list().map((tool) => {
-        if (tool.jsonSchema) {
-          return { name: tool.name, description: tool.description, inputSchema: tool.jsonSchema };
-        }
-        const { $schema: _ignored, ...schema } = z.toJSONSchema(tool.inputSchema);
-        return { name: tool.name, description: tool.description, inputSchema: schema };
-      });
+      const toolDefs = this.tools
+        .listVisible()
+        .map((tool) => ({ name: tool.name, description: tool.description, inputSchema: toolSchema(tool) }));
 
       // compactToBudget mutates the real, persisted history (so the model call it costs is
       // paid once, not re-paid every round); trimToBudget only ever filtered an ephemeral copy.

@@ -37,6 +37,7 @@ describe("wrapMcpClient", () => {
     expect(tool?.requiresConfirmation).toBe(true);
     expect(tool?.jsonSchema).toMatchObject({ type: "object", properties: { name: { type: "string" } } });
     expect(tool?.jsonSchema?.$schema).toBeUndefined(); // stripped, matching the built-in tools' own JSON Schema
+    expect(tool?.lazy).toBe(true); // only discoverable via search_tools, not serialized into every request
   });
 
   it("runs a successful tool call and returns its text content", async () => {
