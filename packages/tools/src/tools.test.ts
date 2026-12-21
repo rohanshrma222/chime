@@ -126,6 +126,37 @@ describe("edit_file", () => {
     ).rejects.toThrow(/not found/);
     expect(await readFile(join(dir, "f.txt"), "utf8")).toBe("one\ntwo\n");
   });
+
+  it("serializes concurrent edits to the same file instead of racing on the same 'before' text", async () => {
+    await writeFile(join(dir, "f.txt"), "one\n", "utf8");
+
+    // The second edit's old_string only exists after the first one's write lands — without
+    // per-path serialization, both would read "one\n" concurrently and this one would throw
+    // "old_string was not found" instead of waiting its turn.
+    const [first, second] = await Promise.all([
+      editFileTool.execute({ path: "f.txt", old_string: "one", new_string: "two" }, ctx()),
+      editFileTool.execute({ path: "f.txt", old_string: "two", new_string: "three" }, ctx()),
+    ]);
+
+    expect(first).toBe("Edited f.txt");
+    expect(second).toBe("Edited f.txt");
+    expect(await readFile(join(dir, "f.txt"), "utf8")).toBe("three\n");
+  });
+
+  it("does not serialize edits to different files", async () => {
+    await writeFile(join(dir, "a.txt"), "a\n", "utf8");
+    await writeFile(join(dir, "b.txt"), "b\n", "utf8");
+
+    const [a, b] = await Promise.all([
+      editFileTool.execute({ path: "a.txt", old_string: "a", new_string: "A" }, ctx()),
+      editFileTool.execute({ path: "b.txt", old_string: "b", new_string: "B" }, ctx()),
+    ]);
+
+    expect(a).toBe("Edited a.txt");
+    expect(b).toBe("Edited b.txt");
+    expect(await readFile(join(dir, "a.txt"), "utf8")).toBe("A\n");
+    expect(await readFile(join(dir, "b.txt"), "utf8")).toBe("B\n");
+  });
 });
 
 describe("run_shell", () => {

@@ -52,6 +52,24 @@ async function computeEdit(
   return { existed: true, after: before.slice(0, first) + replacement + before.slice(first + match.length) };
 }
 
+// Parallel tool-call execution (loop.ts) can run several edit_file calls in the same round
+// at once; two of them targeting the same resolved path would otherwise both read the same
+// "before" text and write independently, silently losing whichever write lands first. This
+// serializes execute() calls per resolved path while leaving edits to different files fully
+// parallel. Keyed by the resolved path string, not a realpath, so two different paths through
+// a symlink to the same underlying file aren't caught by this. Entries are never evicted —
+// unbounded but negligible growth over one process's lifetime (one small Promise per distinct
+// file path ever edited), the same kind of accepted trade-off as this project's append-only
+// `~/.chime/history` file.
+const pendingEdits = new Map<string, Promise<unknown>>();
+
+function runExclusive<T>(key: string, fn: () => Promise<T>): Promise<T> {
+  const previous = pendingEdits.get(key) ?? Promise.resolve();
+  const result = previous.catch(() => {}).then(fn);
+  pendingEdits.set(key, result.catch(() => {}));
+  return result;
+}
+
 function prefixLines(prefix: string, text: string, maxLines = 40): string {
   const lines = text.split("\n");
   const shown = lines.slice(0, maxLines).map((line) => `${prefix} ${line}`);
@@ -77,9 +95,11 @@ export const editFileTool: Tool<z.infer<typeof schema>> = {
   },
   async execute({ path, old_string, new_string }, ctx) {
     const file = resolveInside(ctx.cwd, path);
-    const { existed, after } = await computeEdit(file, old_string, new_string);
-    await mkdir(dirname(file), { recursive: true });
-    await writeFile(file, after, "utf8");
-    return existed ? `Edited ${path}` : `Created ${path}`;
+    return runExclusive(file, async () => {
+      const { existed, after } = await computeEdit(file, old_string, new_string);
+      await mkdir(dirname(file), { recursive: true });
+      await writeFile(file, after, "utf8");
+      return existed ? `Edited ${path}` : `Created ${path}`;
+    });
   },
 };
