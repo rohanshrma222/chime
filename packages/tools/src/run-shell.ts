@@ -26,6 +26,20 @@ function clip(output: string): string {
   return `${output.slice(0, half)}\n[... ${omitted} characters omitted ...]\n${output.slice(-half)}`;
 }
 
+// Strips anything that looks like a credential, not just today's known keys,
+// so a future provider/service key doesn't leak the same way this one did.
+const SECRET_ENV_PATTERN = /(API_KEY|_TOKEN|_SECRET)$/i;
+
+function sanitizedEnv(): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (!SECRET_ENV_PATTERN.test(key)) {
+      env[key] = value;
+    }
+  }
+  return env;
+}
+
 function killTree(pid: number | undefined): void {
   if (pid === undefined) {
     return;
@@ -56,8 +70,7 @@ export const runShellTool: Tool<z.infer<typeof schema>> = {
     }
 
     return new Promise((resolve) => {
-      const { OPENROUTER_API_KEY: _secret, ...env } = process.env;
-      const child = spawn(command, { cwd: ctx.cwd, env, shell: true, stdio: ["ignore", "pipe", "pipe"] });
+      const child = spawn(command, { cwd: ctx.cwd, env: sanitizedEnv(), shell: true, stdio: ["ignore", "pipe", "pipe"] });
 
       let output = "";
       let timedOut = false;

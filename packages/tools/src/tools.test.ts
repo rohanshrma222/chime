@@ -177,17 +177,42 @@ describe("run_shell", () => {
     expect(result).toContain("true");
   });
 
-  it("does not pass the API key to the commands it runs", async () => {
-    process.env.OPENROUTER_API_KEY = "secret-value";
+  it("does not pass any provider's API key to the commands it runs", async () => {
+    process.env.OPENROUTER_API_KEY = "or-secret";
+    process.env.ANTHROPIC_API_KEY = "an-secret";
+    process.env.TAVILY_API_KEY = "tv-secret";
     try {
       const result = await runShellTool.execute(
-        { command: "node -e \"console.log(process.env.OPENROUTER_API_KEY ?? 'unset')\"" },
+        {
+          command:
+            "node -e \"console.log([process.env.OPENROUTER_API_KEY, process.env.ANTHROPIC_API_KEY, process.env.TAVILY_API_KEY].map(v => v ?? 'unset').join(' '))\"",
+        },
         ctx(),
       );
-      expect(result).toContain("unset");
-      expect(result).not.toContain("secret-value");
+      expect(result).toContain("unset unset unset");
+      expect(result).not.toContain("-secret");
     } finally {
       delete process.env.OPENROUTER_API_KEY;
+      delete process.env.ANTHROPIC_API_KEY;
+      delete process.env.TAVILY_API_KEY;
+    }
+  });
+
+  it("strips tokens and secrets in general, not just today's known key names", async () => {
+    process.env.SOME_NEW_SERVICE_TOKEN = "tok-secret";
+    process.env.SOME_SERVICE_SECRET = "sec-secret";
+    try {
+      const result = await runShellTool.execute(
+        {
+          command:
+            "node -e \"console.log([process.env.SOME_NEW_SERVICE_TOKEN, process.env.SOME_SERVICE_SECRET].map(v => v ?? 'unset').join(' '))\"",
+        },
+        ctx(),
+      );
+      expect(result).toContain("unset unset");
+    } finally {
+      delete process.env.SOME_NEW_SERVICE_TOKEN;
+      delete process.env.SOME_SERVICE_SECRET;
     }
   });
 
