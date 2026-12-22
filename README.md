@@ -1,159 +1,112 @@
-# Turborepo starter
+# Chime
 
-This Turborepo starter is maintained by the Turborepo core team.
+**A coding agent CLI, built from scratch.**
 
-## Using this example
+Chime is a terminal coding assistant — the kind of thing Claude Code or Aider are — written entirely from first principles in TypeScript. No agent framework underneath: the loop, the tool system, the provider abstraction, context management, and the interactive UI are all hand-rolled, on purpose, to understand how agent harnesses actually work under the hood.
 
-Run the following command:
+It's a real, working tool: multi-provider, MCP-aware, with parallel tool execution, prompt caching, cost tracking, and a proper Ink-based terminal UI — not a toy.
 
-```sh
-npx create-turbo@latest
-```
+## Features
 
-## What's inside?
+- **An agent loop you can actually read.** `packages/core` — tool-call rounds, confirmation gating, parallel execution (sequential only where it has to be), context budgeting, abort handling. No hidden framework magic.
+- **Multi-provider.** OpenRouter and Anthropic today, picked automatically from whichever API key is set (`CHIME_PROVIDER` to force one). Adding a third provider means implementing one method: `stream()`.
+- **MCP client, with lazy tool loading.** Connect any MCP server via a `.mcp.json` (same format Claude Code/Desktop/Cursor use) — its tools register alongside the built-ins. Connected-server tools stay out of the model's prompt by default and are discovered on demand through a `search_tools` tool, so your prompt doesn't grow with every server you connect.
+- **Token and cost tracking**, with a live running total in the REPL's status bar.
+- **Context compaction.** When a conversation outgrows its token budget, the oldest turns get summarized by the model instead of silently dropped.
+- **Prompt caching** on Anthropic — the system prompt, tools, and conversation history are cached so a long session doesn't re-bill its own history every turn.
+- **Real abort support.** Ctrl+C actually cancels the in-flight model request and kills a running shell command — not just "stop after this round."
+- **A terminal UI you'd want to use.** Ink-powered: streamed replies, rendered markdown and syntax-highlighted code blocks, colorized diffs on file edits, multi-line input (fenced or backslash-continued), slash commands, and persistent history.
+- **Sessions.** Every conversation is saved and resumable (`chime --resume <id>`).
+- **An eval harness.** A small benchmark of real coding tasks (`chime eval`) to check whether a change to the harness actually helped or hurt.
 
-This Turborepo includes the following packages/apps:
-
-### Apps and Packages
-
-- `docs`: a [Next.js](https://nextjs.org/) app
-- `web`: another [Next.js](https://nextjs.org/) app
-- `@repo/ui`: a stub React component library shared by both `web` and `docs` applications
-- `@repo/eslint-config`: `eslint` configurations (includes `@next/eslint-plugin-next` and `eslint-config-prettier`)
-- `@repo/typescript-config`: `tsconfig.json`s used throughout the monorepo
-
-Each package/app is 100% [TypeScript](https://www.typescriptlang.org/).
-
-### Utilities
-
-This Turborepo has some additional tools already setup for you:
-
-- [TypeScript](https://www.typescriptlang.org/) for static type checking
-- [ESLint](https://eslint.org/) for code linting
-- [Prettier](https://prettier.io) for code formatting
-
-### Build
-
-To build all apps and packages, run the following command:
-
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed (recommended):
+## Quick start
 
 ```sh
-cd my-turborepo
-turbo build
+git clone <this repo>
+cd chime
+pnpm install
 ```
 
-Without global `turbo`, use your package manager:
+Set a provider key (either works — Chime picks whichever is set):
 
 ```sh
-cd my-turborepo
-npx turbo build
-pnpm exec turbo build
-pnpm exec turbo build
+export OPENROUTER_API_KEY=...
+# or
+export ANTHROPIC_API_KEY=...
 ```
 
-You can build a specific package by using a [filter](https://turborepo.dev/docs/crafting-your-repository/running-tasks#using-filters):
-
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed:
+Start the interactive REPL from any project directory:
 
 ```sh
-turbo build --filter=docs
+pnpm --filter @chime/cli dev
 ```
 
-Without global `turbo`:
+## Usage
+
+| Command | What it does |
+|---|---|
+| `chime` | Interactive chat REPL in the current directory. `--resume <id>` continues a saved session. |
+| `chime run "<instruction>"` | Runs one instruction to completion, no human in the loop — every tool call auto-approved. For scripts and benchmark harnesses; requires `--yolo` on purpose. |
+| `chime research "<question>"` | Answers a multi-step question by searching the web and reading pages. |
+| `chime eval` | Runs the coding benchmark against the current agent and prints a score report. `--task <name>` runs just one. |
+| `chime sessions list` | Lists saved sessions, newest first. |
+
+(Run via `pnpm --filter @chime/cli dev -- <command>` until the CLI is installed globally.)
+
+### Slash commands (in the REPL)
+
+`/help`, `/clear`, `/sessions`, `/status`, `/exit`
+
+## Configuration
+
+| Variable | Purpose |
+|---|---|
+| `OPENROUTER_API_KEY` | Use OpenRouter (the free model router by default) |
+| `ANTHROPIC_API_KEY` | Use Anthropic (Claude) |
+| `CHIME_PROVIDER` | Force `openrouter` or `anthropic` when both keys are set |
+
+### Connecting MCP servers
+
+Drop a `.mcp.json` in your project root:
+
+```json
+{
+  "mcpServers": {
+    "my-server": {
+      "command": "npx",
+      "args": ["-y", "my-mcp-server"]
+    }
+  }
+}
+```
+
+Its tools show up automatically, confirmation-gated like every other tool, discoverable via `search_tools` rather than bloating every request.
+
+## Architecture
+
+A pnpm monorepo, TypeScript throughout, ESM-only:
+
+| Package | What it is |
+|---|---|
+| `@chime/core` | The agent loop, tool registry, provider interface, context management, sessions |
+| `@chime/providers` | OpenRouter and Anthropic implementations of the provider interface |
+| `@chime/tools` | Built-in tools: `read_file`, `edit_file`, `list_dir`, `grep`, `run_shell`, `search_tools` |
+| `@chime/mcp` | MCP client — connects external servers and wraps their tools as Chime tools |
+| `@chime/research` | A standalone research loop (web search + page reading) and retry/rate-limit handling |
+| `@chime/rlm` | Long-context Q&A over chunked text |
+| `@chime/evals` | The coding-task benchmark and its scoring |
+| `@chime/cli` | The `chime` CLI itself — Commander for one-shot commands, Ink for the interactive REPL |
+
+## Development
 
 ```sh
-npx turbo build --filter=docs
-pnpm exec turbo build --filter=docs
-pnpm exec turbo build --filter=docs
+pnpm install
+pnpm turbo run build   # typecheck every package
+pnpm --filter @chime/<package> test
 ```
 
-### Develop
+Node 24+, TypeScript via the native `tsgo` compiler, no transpilation step for development (`tsx` runs the CLI directly from source).
 
-To develop all apps and packages, run the following command:
+## Why
 
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed (recommended):
-
-```sh
-cd my-turborepo
-turbo dev
-```
-
-Without global `turbo`, use your package manager:
-
-```sh
-cd my-turborepo
-npx turbo dev
-pnpm exec turbo dev
-pnpm exec turbo dev
-```
-
-You can develop a specific package by using a [filter](https://turborepo.dev/docs/crafting-your-repository/running-tasks#using-filters):
-
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed:
-
-```sh
-turbo dev --filter=web
-```
-
-Without global `turbo`:
-
-```sh
-npx turbo dev --filter=web
-pnpm exec turbo dev --filter=web
-pnpm exec turbo dev --filter=web
-```
-
-### Remote Caching
-
-> [!TIP]
-> Vercel Remote Cache is free for all plans. Get started today at [vercel.com](https://vercel.com/signup?utm_source=remote-cache-sdk&utm_campaign=free_remote_cache).
-
-Turborepo can use a technique known as [Remote Caching](https://turborepo.dev/docs/core-concepts/remote-caching) to share cache artifacts across machines, enabling you to share build caches with your team and CI/CD pipelines.
-
-By default, Turborepo will cache locally. To enable Remote Caching you will need an account with Vercel. If you don't have an account you can [create one](https://vercel.com/signup?utm_source=turborepo-examples), then enter the following commands:
-
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed (recommended):
-
-```sh
-cd my-turborepo
-turbo login
-```
-
-Without global `turbo`, use your package manager:
-
-```sh
-cd my-turborepo
-npx turbo login
-pnpm exec turbo login
-pnpm exec turbo login
-```
-
-This will authenticate the Turborepo CLI with your [Vercel account](https://vercel.com/docs/concepts/personal-accounts/overview).
-
-Next, you can link your Turborepo to your Remote Cache by running the following command from the root of your Turborepo:
-
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed:
-
-```sh
-turbo link
-```
-
-Without global `turbo`:
-
-```sh
-npx turbo link
-pnpm exec turbo link
-pnpm exec turbo link
-```
-
-## Useful Links
-
-Learn more about the power of Turborepo:
-
-- [Tasks](https://turborepo.dev/docs/crafting-your-repository/running-tasks)
-- [Caching](https://turborepo.dev/docs/crafting-your-repository/caching)
-- [Remote Caching](https://turborepo.dev/docs/core-concepts/remote-caching)
-- [Filtering](https://turborepo.dev/docs/crafting-your-repository/running-tasks#using-filters)
-- [Configuration Options](https://turborepo.dev/docs/reference/configuration)
-- [CLI Usage](https://turborepo.dev/docs/reference/command-line-reference)
+Agent harnesses are usually a black box you import. Chime exists to make every piece of one — the loop, the confirmation gate, the context budget, the provider boundary — something you can point at and explain, by having built it.
