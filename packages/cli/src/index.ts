@@ -5,14 +5,19 @@ import chalk from "chalk";
 import {
   AgentLoop,
   createSessionId,
+  defaultSkillDirs,
+  formatSkillsForPrompt,
   listSessions,
   loadSession,
+  loadSkills,
   saveSession,
   type Message,
+  type Skill,
+  type ToolRegistry,
 } from "@chime/core";
 import { createProvider } from "@chime/providers";
 import { runResearch, withRetry } from "@chime/research";
-import { createDefaultRegistry } from "@chime/tools";
+import { createDefaultRegistry, createLoadSkillTool } from "@chime/tools";
 import { allTasks, buildReport, formatHumanReadable, runEval } from "@chime/evals";
 import { renderMarkdownToAnsi } from "./markdown-ansi.ts";
 import { connectConfiguredMcpServers } from "./mcp-setup.ts";
@@ -24,14 +29,25 @@ try {
   // no .env file: rely on variables already set in the shell
 }
 
-function buildSystemPrompt(cwd: string): string {
+function buildSystemPrompt(cwd: string, skills: Skill[]): string {
   const shell = process.platform === "win32" ? "cmd.exe" : "/bin/sh";
-  return [
+  const base = [
     "You are Chime, a concise and helpful coding assistant working in the user's terminal.",
     `Working directory: ${cwd}`,
     `Platform: ${process.platform}. Shell commands run through ${shell}.`,
     "Look at files with your tools before changing them, make small edits, and run the project's tests to check your work.",
   ].join("\n");
+  return base + formatSkillsForPrompt(skills);
+}
+
+/** Loads `.chime/skills/` (project, then global) and, if any were found, registers the
+ * `load_skill` tool that reads one by name. Returns the skills so the system prompt can list them. */
+async function loadProjectSkills(cwd: string, tools: ToolRegistry): Promise<Skill[]> {
+  const skills = await loadSkills(defaultSkillDirs(cwd));
+  if (skills.length > 0) {
+    tools.register(createLoadSkillTool(skills));
+  }
+  return skills;
 }
 
 const program = new Command().name("chime").description("Coding agent CLI harness");
@@ -105,8 +121,9 @@ program
     const closeMcpServers = await connectConfiguredMcpServers(cwd, tools, (message) =>
       process.stderr.write(chalk.yellow(`[mcp] ${message}\n`)),
     );
+    const skills = await loadProjectSkills(cwd, tools);
     const controller = new AbortController();
-    const loop = new AgentLoop(provider, tools, buildSystemPrompt(cwd), {
+    const loop = new AgentLoop(provider, tools, buildSystemPrompt(cwd, skills), {
       cwd,
       maxRounds: Number(options.maxRounds),
       confirm: async () => "approved",
@@ -157,10 +174,16 @@ program
     const closeMcpServers = await connectConfiguredMcpServers(cwd, tools, (message) =>
       console.error(chalk.yellow(`[mcp] ${message}`)),
     );
+    const skills = await loadProjectSkills(cwd, tools);
     try {
       await startRepl(
         (hooks) =>
-          new AgentLoop(provider, tools, buildSystemPrompt(cwd), { cwd, initialMessages, compact: true, ...hooks }),
+          new AgentLoop(provider, tools, buildSystemPrompt(cwd, skills), {
+            cwd,
+            initialMessages,
+            compact: true,
+            ...hooks,
+          }),
         { cwd, sessionId, model },
         { onTurnEnd: (messages) => saveSession(sessionId, cwd, messages) },
       );

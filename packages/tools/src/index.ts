@@ -2,11 +2,12 @@ import { ToolRegistry } from "@chime/core";
 import { editFileTool } from "./edit-file.ts";
 import { grepTool } from "./grep.ts";
 import { listDirTool } from "./list-dir.ts";
+import { createLoadSkillTool } from "./load-skill.ts";
 import { readFileTool } from "./read-file.ts";
 import { runShellTool } from "./run-shell.ts";
 import { createSearchToolsTool } from "./search-tools.ts";
 
-export { createSearchToolsTool, editFileTool, grepTool, listDirTool, readFileTool, runShellTool };
+export { createLoadSkillTool, createSearchToolsTool, editFileTool, grepTool, listDirTool, readFileTool, runShellTool };
 
 export function createDefaultRegistry(): ToolRegistry {
   const registry = new ToolRegistry();
