@@ -132,7 +132,10 @@ export async function compactToBudget(
   const [system, ...rest] = kept as [Message, ...Message[]];
   const summaryMessage: Message = {
     role: "user",
-    content: `Here is a summary of our earlier conversation so far:\n\n${summary.trim()}`,
+    content:
+      `Here is a summary of our earlier conversation so far:\n\n${summary.trim()}\n\n` +
+      "This summary can lose detail. If you were keeping a task checklist file on disk, re-read " +
+      "it for the authoritative status instead of trusting this summary alone.",
   };
   return [system, summaryMessage, ...rest];
 }

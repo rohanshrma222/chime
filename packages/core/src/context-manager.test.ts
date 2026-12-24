@@ -118,6 +118,7 @@ describe("compactToBudget", () => {
     const summaryMessage = result[1]!;
     expect(summaryMessage.role).toBe("user"); // not "system" — see the function's own doc comment for why
     expect(summaryMessage.content).toContain("the earlier topic was X.");
+    expect(summaryMessage.content).toContain("re-read it for the authoritative status");
   });
 
   it("never drops the single most recent turn, even if it alone exceeds budget (same invariant as trimToBudget)", async () => {

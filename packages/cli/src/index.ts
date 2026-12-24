@@ -36,6 +36,11 @@ function buildSystemPrompt(cwd: string, skills: Skill[]): string {
     `Working directory: ${cwd}`,
     `Platform: ${process.platform}. Shell commands run through ${shell}.`,
     "Look at files with your tools before changing them, make small edits, and run the project's tests to check your work.",
+    "For a long or multi-step task, keep a simple checklist at .chime/tasks.json (a JSON array of " +
+      '{ "description": string, "done": boolean }) and update it with your file tools as each item finishes. ' +
+      "It survives even when older turns of this conversation get compacted into a summary, so re-read it " +
+      "instead of trusting your memory of what's done — and don't mark an item done until you've actually " +
+      "verified it works, not just that you made the change.",
   ].join("\n");
   return base + formatSkillsForPrompt(skills);
 }
