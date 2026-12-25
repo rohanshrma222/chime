@@ -21,10 +21,14 @@ It's a real, working tool: multi-provider, MCP-aware, with parallel tool executi
 
 ## Quick start
 
+Install it with whichever package manager you use (Node 22.12 or newer):
+
 ```sh
-git clone <this repo>
-cd chime
-pnpm install
+npm install -g chime-cli
+# or
+pnpm add -g chime-cli
+# or
+bun add -g chime-cli
 ```
 
 Set a provider key (either works — Chime picks whichever is set):
@@ -38,8 +42,11 @@ export ANTHROPIC_API_KEY=...
 Start the interactive REPL from any project directory:
 
 ```sh
-pnpm --filter @chime/cli dev
+cd your-project
+chime
 ```
+
+These can also go in a `.env` file in that directory. Chime reads only its own variables from it and ignores the rest.
 
 ## Usage
 
@@ -50,8 +57,6 @@ pnpm --filter @chime/cli dev
 | `chime research "<question>"` | Answers a multi-step question by searching the web and reading pages. |
 | `chime eval` | Runs the coding benchmark against the current agent and prints a score report. `--task <name>` runs just one. |
 | `chime sessions list` | Lists saved sessions, newest first. |
-
-(Run via `pnpm --filter @chime/cli dev -- <command>` until the CLI is installed globally.)
 
 ### Slash commands (in the REPL)
 
@@ -100,12 +105,17 @@ A pnpm monorepo, TypeScript throughout, ESM-only:
 ## Development
 
 ```sh
+git clone https://github.com/rohanshrma222/chime.git
+cd chime
 pnpm install
+pnpm --filter @chime/cli dev --cwd /path/to/project   # run from source
 pnpm turbo run build   # typecheck every package
 pnpm --filter @chime/<package> test
 ```
 
-Node 24+, TypeScript via the native `tsgo` compiler, no transpilation step for development (`tsx` runs the CLI directly from source).
+To build the npm package, run `pnpm --filter @chime/cli run package`. It bundles the workspace into `packages/cli/dist`, which is what gets published as `chime-cli`.
+
+Node 24+ for development, TypeScript via the native `tsgo` compiler, no transpilation step for development (`tsx` runs the CLI directly from source).
 
 ## Why
 

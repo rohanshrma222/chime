@@ -20,14 +20,12 @@ import { runResearch, withRetry } from "@chime/research";
 import { createDefaultRegistry, createLoadSkillTool } from "@chime/tools";
 import { allTasks, buildReport, formatHumanReadable, runEval } from "@chime/evals";
 import { renderMarkdownToAnsi } from "./markdown-ansi.ts";
+import packageJson from "../package.json" with { type: "json" };
+import { loadChimeEnv } from "./env-file.ts";
 import { connectConfiguredMcpServers } from "./mcp-setup.ts";
 import { startRepl } from "./repl.tsx";
 
-try {
-  process.loadEnvFile();
-} catch {
-  // no .env file: rely on variables already set in the shell
-}
+loadChimeEnv(process.cwd());
 
 function buildSystemPrompt(cwd: string, skills: Skill[]): string {
   const shell = process.platform === "win32" ? "cmd.exe" : "/bin/sh";
@@ -55,7 +53,10 @@ async function loadProjectSkills(cwd: string, tools: ToolRegistry): Promise<Skil
   return skills;
 }
 
-const program = new Command().name("chime").description("Coding agent CLI harness");
+const program = new Command()
+  .name("chime")
+  .description("Coding agent CLI harness")
+  .version(packageJson.version, "-v, --version");
 
 program
   .command("sessions")
@@ -199,5 +200,6 @@ program
 
 program.parseAsync().catch((error) => {
   console.error(chalk.red(error instanceof Error ? error.message : String(error)));
-  process.exit(1);
+  // Not process.exit(): on Windows that can crash Node while a finished request is still closing.
+  process.exitCode = 1;
 });
