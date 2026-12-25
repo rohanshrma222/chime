@@ -122,3 +122,7 @@ Node 24+ for development, TypeScript via the native `tsgo` compiler, no transpil
 ## Why
 
 Agent harnesses are usually a black box you import. Chime exists to make every piece of one — the loop, the confirmation gate, the context budget, the provider boundary — something you can point at and explain, by having built it.
+
+## License
+
+[MIT](LICENSE)
