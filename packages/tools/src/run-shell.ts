@@ -40,14 +40,25 @@ function sanitizedEnv(): NodeJS.ProcessEnv {
   return env;
 }
 
-function killTree(pid: number | undefined): void {
+const WINDOWS = process.platform === "win32";
+const FORCE_KILL_AFTER_MS = 2_000;
+const EXIT_SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
+
+/** Stops the shell and everything it started. Killing just the shell would leave its children running. */
+function killTree(pid: number | undefined, signal: "SIGTERM" | "SIGKILL" = "SIGTERM"): void {
   if (pid === undefined) {
     return;
   }
-  if (process.platform === "win32") {
+  if (WINDOWS) {
     spawn("taskkill", ["/pid", String(pid), "/T", "/F"], { stdio: "ignore" });
-  } else {
-    process.kill(pid);
+    return;
+  }
+  try {
+    process.kill(-pid, signal); // negative = the whole process group, which `detached` created
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ESRCH") {
+      throw error; // ESRCH: it had already exited
+    }
   }
 }
 
@@ -70,7 +81,13 @@ export const runShellTool: Tool<z.infer<typeof schema>> = {
     }
 
     return new Promise((resolve) => {
-      const child = spawn(command, { cwd: ctx.cwd, env: sanitizedEnv(), shell: true, stdio: ["ignore", "pipe", "pipe"] });
+      const child = spawn(command, {
+        cwd: ctx.cwd,
+        env: sanitizedEnv(),
+        shell: true,
+        stdio: ["ignore", "pipe", "pipe"],
+        detached: !WINDOWS, // its own process group, so killTree can reach all of it
+      });
 
       let output = "";
       let timedOut = false;
@@ -83,20 +100,46 @@ export const runShellTool: Tool<z.infer<typeof schema>> = {
       child.stdout.on("data", collect);
       child.stderr.on("data", collect);
 
+      let forceKill: NodeJS.Timeout | undefined;
+      const stop = () => {
+        killTree(child.pid);
+        if (!WINDOWS) {
+          forceKill ??= setTimeout(() => killTree(child.pid, "SIGKILL"), FORCE_KILL_AFTER_MS);
+        }
+      };
+
       const timer = setTimeout(() => {
         timedOut = true;
-        killTree(child.pid);
+        stop();
       }, timeoutSeconds * 1000);
 
       const onAbort = () => {
         aborted = true;
-        killTree(child.pid);
+        stop();
       };
       ctx.signal?.addEventListener("abort", onAbort);
+
+      // In its own group, the command no longer gets the terminal's Ctrl+C or hangup along with
+      // Chime, so when one of those ends Chime, pass it on first.
+      const onExitSignal = (signal: NodeJS.Signals) => {
+        killTree(child.pid);
+        cleanup();
+        process.kill(process.pid, signal);
+      };
       const cleanup = () => {
         clearTimeout(timer);
+        clearTimeout(forceKill);
         ctx.signal?.removeEventListener("abort", onAbort);
+        for (const signal of EXIT_SIGNALS) {
+          process.removeListener(signal, onExitSignal);
+        }
       };
+
+      if (!WINDOWS) {
+        for (const signal of EXIT_SIGNALS) {
+          process.on(signal, onExitSignal);
+        }
+      }
 
       child.on("error", (error) => {
         cleanup();

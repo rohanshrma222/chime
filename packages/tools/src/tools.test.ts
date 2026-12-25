@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ToolRegistry } from "@chime/core";
 import { z } from "zod";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createDefaultRegistry } from "./index.ts";
 import { editFileTool } from "./edit-file.ts";
 import { grepTool } from "./grep.ts";
@@ -251,6 +251,28 @@ describe("run_shell", () => {
     const result = await run;
     expect(result).toMatch(/^Aborted and killed/);
     expect(Date.now() - started).toBeLessThan(10_000);
+  });
+
+  it("kills what the shell started too, not just the shell", async () => {
+    await writeFile(
+      join(dir, "child.js"),
+      'require("fs").writeFileSync("pid", String(process.pid)); setTimeout(() => {}, 60000);',
+    );
+    const controller = new AbortController();
+    const run = runShellTool.execute({ command: "node child.js && echo done" }, { ...ctx(), signal: controller.signal });
+    const pid = await vi.waitFor(
+      async () => {
+        const text = await readFile(join(dir, "pid"), "utf8");
+        expect(text).not.toBe("");
+        return Number(text);
+      },
+      { timeout: 5_000 },
+    );
+
+    controller.abort();
+    await run;
+
+    await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow(), { timeout: 5_000 });
   });
 });
 
