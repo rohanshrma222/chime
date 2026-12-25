@@ -60,7 +60,7 @@ export function Hero() {
         </h1>
         <p>
           Chime works in your terminal: it reads your code, asks before it changes anything, and runs your tests. There
-          is no framework underneath. The whole agent loop is one {LOOP_LINES.length}-line file.
+          is no agent framework underneath. The whole agent loop is one {LOOP_LINES.length}-line file.
         </p>
         <div className="actions">
           <a className="button" href="#start">

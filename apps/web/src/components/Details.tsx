@@ -8,7 +8,7 @@ const DETAILS: [title: string, body: string, path: string][] = [
   ],
   [
     "Skills",
-    "Drop a SKILL.md in your project. Chime sees its description and reads the rest only when it fits the job.",
+    "Put a SKILL.md in .chime/skills. Chime sees its description and reads the rest only when it fits the job.",
     "packages/core/src/skills.ts",
   ],
   ["Sessions", "Every chat is saved as a plain JSON file. Resume any of them later.", "packages/core/src/session.ts"],
