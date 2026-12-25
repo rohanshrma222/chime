@@ -6,6 +6,8 @@ import { ToolRegistry } from "@chime/core";
 import type { McpConnection, McpServerConfig } from "@chime/mcp";
 import { connectConfiguredMcpServers } from "./mcp-setup.ts";
 
+const yes = async () => true;
+
 const fakeTool = (name: string) => ({
   name,
   description: "d",
@@ -38,7 +40,7 @@ describe("connectConfiguredMcpServers", () => {
       });
       const warnings: string[] = [];
 
-      const close = await connectConfiguredMcpServers(cwd, registry, (m) => warnings.push(m), connect);
+      const close = await connectConfiguredMcpServers(cwd, registry, (m) => warnings.push(m), yes, connect);
 
       expect(registry.list().map((t) => t.name).sort()).toEqual(["fs_a", "fs_b", "git_a", "git_b"]);
       expect(warnings).toEqual([]);
@@ -59,7 +61,7 @@ describe("connectConfiguredMcpServers", () => {
       };
       const warnings: string[] = [];
 
-      const close = await connectConfiguredMcpServers(cwd, registry, (m) => warnings.push(m), connect);
+      const close = await connectConfiguredMcpServers(cwd, registry, (m) => warnings.push(m), yes, connect);
 
       expect(registry.list().map((t) => t.name)).toEqual(["good_tool"]);
       expect(warnings).toHaveLength(1);
@@ -70,13 +72,30 @@ describe("connectConfiguredMcpServers", () => {
     });
   });
 
+  it("starts nothing when the servers aren't approved", async () => {
+    await withMcpJson({ fs: { command: "whatever" } }, async (cwd) => {
+      const registry = new ToolRegistry();
+      const connect = async (): Promise<McpConnection> => {
+        throw new Error("should never be called");
+      };
+      const warnings: string[] = [];
+
+      const close = await connectConfiguredMcpServers(cwd, registry, (m) => warnings.push(m), async () => false, connect);
+
+      expect(registry.list()).toEqual([]);
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0]).toContain("weren't started");
+      await close();
+    });
+  });
+
   it("is a no-op when the cwd has no .mcp.json", async () => {
     const registry = new ToolRegistry();
     const connect = async (): Promise<McpConnection> => {
       throw new Error("should never be called");
     };
 
-    const close = await connectConfiguredMcpServers("/nonexistent-cwd-for-test", registry, () => {}, connect);
+    const close = await connectConfiguredMcpServers("/nonexistent-cwd-for-test", registry, () => {}, yes, connect);
 
     expect(registry.list()).toEqual([]);
     await close();

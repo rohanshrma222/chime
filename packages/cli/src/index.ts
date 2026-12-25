@@ -22,7 +22,9 @@ import { allTasks, buildReport, formatHumanReadable, runEval } from "@chime/eval
 import { renderMarkdownToAnsi } from "./markdown-ansi.ts";
 import packageJson from "../package.json" with { type: "json" };
 import { loadChimeEnv } from "./env-file.ts";
+import { askInTerminal } from "./ask.tsx";
 import { connectConfiguredMcpServers } from "./mcp-setup.ts";
+import { approveMcpServers } from "./mcp-trust.ts";
 import { startRepl } from "./repl.tsx";
 
 loadChimeEnv(process.cwd());
@@ -106,7 +108,7 @@ program
   .command("run <instruction>")
   .description(
     "Run one instruction to completion with no TTY and no human in the loop — every tool call " +
-      "(including edit_file and shell) is auto-approved. For scripting and benchmark harnesses " +
+      "(including edit_file and shell) is auto-approved, and so are the project's MCP servers. For scripting and benchmark harnesses " +
       "(e.g. Terminal-Bench), never for a real project you care about: requires --yolo to run at all.",
   )
   .option("--workdir <dir>", "directory the agent works in", process.cwd())
@@ -124,8 +126,11 @@ program
     }
     const provider = withRetry(createProvider().provider);
     const tools = createDefaultRegistry();
-    const closeMcpServers = await connectConfiguredMcpServers(cwd, tools, (message) =>
-      process.stderr.write(chalk.yellow(`[mcp] ${message}\n`)),
+    const closeMcpServers = await connectConfiguredMcpServers(
+      cwd,
+      tools,
+      (message) => process.stderr.write(chalk.yellow(`[mcp] ${message}\n`)),
+      async () => true, // --yolo covers this too
     );
     const skills = await loadProjectSkills(cwd, tools);
     const controller = new AbortController();
@@ -177,8 +182,11 @@ program
 
     const { provider, model } = createProvider();
     const tools = createDefaultRegistry();
-    const closeMcpServers = await connectConfiguredMcpServers(cwd, tools, (message) =>
-      console.error(chalk.yellow(`[mcp] ${message}`)),
+    const closeMcpServers = await connectConfiguredMcpServers(
+      cwd,
+      tools,
+      (message) => console.error(chalk.yellow(`[mcp] ${message}`)),
+      (servers) => approveMcpServers(cwd, servers, askInTerminal),
     );
     const skills = await loadProjectSkills(cwd, tools);
     try {

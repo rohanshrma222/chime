@@ -53,7 +53,7 @@ These can also go in a `.env` file in that directory. Chime reads only its own v
 | Command | What it does |
 |---|---|
 | `chime` | Interactive chat REPL in the current directory. `--resume <id>` continues a saved session. |
-| `chime run "<instruction>"` | Runs one instruction to completion, no human in the loop — every tool call auto-approved. For scripts and benchmark harnesses; requires `--yolo` on purpose. |
+| `chime run "<instruction>"` | Runs one instruction to completion, no human in the loop — every tool call and MCP server auto-approved. For scripts and benchmark harnesses; requires `--yolo` on purpose. |
 | `chime research "<question>"` | Answers a multi-step question by searching the web and reading pages. |
 | `chime eval` | Runs the coding benchmark against the current agent and prints a score report. `--task <name>` runs just one. |
 | `chime sessions list` | Lists saved sessions, newest first. |
@@ -85,7 +85,9 @@ Drop a `.mcp.json` in your project root:
 }
 ```
 
-Its tools show up automatically, confirmation-gated like every other tool, discoverable via `search_tools` rather than bloating every request.
+The first time you open a project, Chime shows the commands in its `.mcp.json` and asks before starting them. It remembers a yes until the list changes.
+
+The tools then show up automatically, confirmation-gated like every other tool, discoverable via `search_tools` rather than bloating every request.
 
 ## Architecture
 
