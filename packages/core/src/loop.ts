@@ -112,23 +112,26 @@ export class AgentLoop {
       // concurrently unless any call in this round is for a tool that opted out of that.
       const anySequential = toolCalls.some((call) => this.tools.get(call.name)?.sequential);
 
-      let outputs: string[];
-      if (anySequential) {
-        outputs = [];
-        for (const call of toolCalls) {
-          outputs.push(await this.runPreflighted(await this.preflightTool(call)));
+      let outputs: string[] = [];
+      try {
+        if (anySequential) {
+          for (const call of toolCalls) {
+            outputs.push(await this.runPreflighted(await this.preflightTool(call)));
+          }
+        } else {
+          const prepared: Preflight[] = [];
+          for (const call of toolCalls) {
+            prepared.push(await this.preflightTool(call));
+          }
+          outputs = await Promise.all(prepared.map((pre) => this.runPreflighted(pre)));
         }
-      } else {
-        const prepared: Preflight[] = [];
-        for (const call of toolCalls) {
-          prepared.push(await this.preflightTool(call));
-        }
-        outputs = await Promise.all(prepared.map((pre) => this.runPreflighted(pre)));
+      } finally {
+        // Even when an abort throws out of here: providers reject a history in which a tool
+        // call has no result, which would break every later message in this conversation.
+        toolCalls.forEach((call, i) => {
+          this.messages.push({ role: "tool", content: outputs[i] ?? "Not run: the user stopped this turn.", toolCallId: call.id });
+        });
       }
-
-      toolCalls.forEach((call, i) => {
-        this.messages.push({ role: "tool", content: outputs[i]!, toolCallId: call.id });
-      });
     }
 
     throw new Error(`Stopped after ${maxRounds} rounds of tool calls without a final answer.`);

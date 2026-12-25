@@ -193,6 +193,29 @@ describe("AgentLoop tool handling", () => {
     expect(dangerous.executed).toBe(false);
   });
 
+  it("gives every tool call a result when aborted, so the conversation can continue", async () => {
+    const provider = scriptedProvider([
+      [toolCall("shell", { text: "one" }, { id: "a" }), toolCall("shell", { text: "two" }, { id: "b" }), toolCall("shell", { text: "three" }, { id: "c" })],
+      [{ type: "text", text: "carrying on" }],
+    ]);
+    const { tool, executed } = echoTool({ name: "shell", requiresConfirmation: true, sequential: true });
+    const registry = new ToolRegistry();
+    registry.register(tool);
+    const answers = ["approved", "aborted"] as const;
+    let asked = 0;
+
+    const loop = new AgentLoop(provider, registry, "sys", { confirm: async () => answers[asked++]! });
+    await expect(loop.run("go")).rejects.toThrow(/Aborted/);
+
+    expect(executed).toEqual(["one"]);
+    const results = loop.messages.filter((m) => m.role === "tool");
+    expect(results.map((m) => m.toolCallId)).toEqual(["a", "b", "c"]);
+    expect(results[0]!.content).not.toContain("Not run");
+    expect(results[1]!.content).toContain("Not run");
+    expect(results[2]!.content).toContain("Not run");
+    expect(await loop.run("next")).toBe("carrying on");
+  });
+
   it("refuses a confirmation-gated tool when no confirm handler is configured", async () => {
     const provider = scriptedProvider([[toolCall("echo", { text: "x" })], [{ type: "text", text: "end" }]]);
     const { tool, executed } = echoTool({ requiresConfirmation: true });
