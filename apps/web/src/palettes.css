@@ -1,0 +1,170 @@
+/*
+ * Every colour on the page, including the 3D scene, which reads these at mount.
+ * :root is what ships. The others show up in the picker on the dev server only.
+ *
+ *   ink      dark sections          paper    light sections
+ *   accent   machine state: running code, primary actions      mark   the same idea on paper
+ *   ask      Chime waiting for an answer
+ */
+:root,
+[data-palette="signal"] {
+  --ink: #111215;
+  --ink-raised: #1b1d21;
+  --ink-line: #34373e;
+  --on-ink: #f1f1f3;
+  --on-ink-soft: #a3a6ae;
+  --paper: #f5f5f6;
+  --paper-sunk: #e4e5e8;
+  --paper-soft: #5b5e66;
+  --accent: #ff5a24;
+  --accent-text: #111215;
+  --accent-hover: #ff7a4d;
+  --accent-bright: #ff9470;
+  --mark: #ff5a24;
+  --turn: #cbced5;
+  --ask: #ffb224;
+  --keyword: #ff9f7f;
+
+  --hero: linear-gradient(160deg, #eceded, #d3d6db);
+  --hero-bar: #ececed;
+  --hero-text: #111215;
+  --hero-line: #7d818a;
+  --pill: #111215;
+  --pill-text: #f1f1f3;
+  --cta: #ff5a24;
+  --cta-text: #111215;
+  --cta-hover: #ff7a4d;
+  --start: #ff5a24;
+  --start-text: #111215;
+
+  --tube: #8b9099;
+  --tube-room: #1c1e23;
+  --cord: #34373e;
+  --ripple: #111215;
+  --shadow: 0.24;
+  --body: #25272d;
+  --bell: #ff9d57;
+  --bell-room: #c08a62;
+}
+
+[data-palette="mono"] {
+  --ink: #090909;
+  --ink-raised: #161616;
+  --ink-line: #333;
+  --on-ink: #f5f5f5;
+  --on-ink-soft: #a1a1a1;
+  --paper: #fff;
+  --paper-sunk: #ececec;
+  --paper-soft: #5e5e5e;
+  --accent: #f5f5f5;
+  --accent-text: #090909;
+  --accent-hover: #fff;
+  --accent-bright: #fff;
+  --mark: #e8803f;
+  --turn: #cfcfcf;
+  --ask: #f0935a;
+  --keyword: #fff;
+
+  --hero: radial-gradient(70% 90% at 74% 32%, #2e2e2e, #151515 48%, #090909);
+  --hero-bar: #090909;
+  --hero-text: #f5f5f5;
+  --hero-line: #5c5c5c;
+  --pill: #161616;
+  --pill-text: #f5f5f5;
+  --cta: #f5f5f5;
+  --cta-text: #090909;
+  --cta-hover: #cfcfcf;
+  --start: #ececec;
+  --start-text: #090909;
+
+  --tube: #c4c4c4;
+  --tube-room: #333;
+  --cord: #8a8a8a;
+  --ripple: #fff;
+  --shadow: 0.55;
+  --body: #4a4a4d;
+  --bell: #f0a850;
+  --bell-room: #a8744c;
+}
+
+[data-palette="cobalt"] {
+  --ink: #080b1f;
+  --ink-raised: #121733;
+  --ink-line: #2b3260;
+  --on-ink: #eff1ff;
+  --on-ink-soft: #a3abd6;
+  --paper: #f4f5ff;
+  --paper-sunk: #e1e5fb;
+  --paper-soft: #545c86;
+  --accent: #2b46ff;
+  --accent-text: #fff;
+  --accent-hover: #4a62ff;
+  --accent-bright: #94a4ff;
+  --mark: #2b46ff;
+  --turn: #b9c4ff;
+  --ask: #ffa15e;
+  --keyword: #a9b7ff;
+
+  --hero: linear-gradient(150deg, #1a32e0, #3a55ff);
+  --hero-bar: #1c34e4;
+  --hero-text: #fff;
+  --hero-line: #a4b1ff;
+  --pill: #0d1a8c;
+  --pill-text: #fff;
+  --cta: #fff;
+  --cta-text: #1a2ec4;
+  --cta-hover: #dfe4ff;
+  --start: #ff9a5c;
+  --start-text: #080b1f;
+
+  --tube: #fff;
+  --tube-room: #7c90ff;
+  --cord: #c5ceff;
+  --ripple: #fff;
+  --shadow: 0.32;
+  --body: #0f1a70;
+  --bell: #ffa14a;
+  --bell-room: #b8683a;
+}
+
+[data-palette="graphite"] {
+  --ink: #0a0c11;
+  --ink-raised: #151922;
+  --ink-line: #2a3040;
+  --on-ink: #eef1f8;
+  --on-ink-soft: #9aa4b9;
+  --paper: #f2f4f9;
+  --paper-sunk: #e3e8f2;
+  --paper-soft: #566078;
+  --accent: #3c5bff;
+  --accent-text: #fff;
+  --accent-hover: #5874ff;
+  --accent-bright: #92a5ff;
+  --mark: #3c5bff;
+  --turn: #bcc8ff;
+  --ask: #f0935a;
+  --keyword: #a9b7ff;
+
+  --hero:
+    linear-gradient(transparent 70%, #0a0c11),
+    radial-gradient(75% 95% at 74% 30%, #25305c 0%, #141a30 45%, transparent 100%) #0a0c11;
+  --hero-bar: #0a0c11;
+  --hero-text: #eef1f8;
+  --hero-line: #56607a;
+  --pill: #151922;
+  --pill-text: #eef1f8;
+  --cta: #3c5bff;
+  --cta-text: #fff;
+  --cta-hover: #5874ff;
+  --start: #3c5bff;
+  --start-text: #fff;
+
+  --tube: #b4bfda;
+  --tube-room: #22347f;
+  --cord: #8c98b8;
+  --ripple: #92a5ff;
+  --shadow: 0.5;
+  --body: #2f42a8;
+  --bell: #f0a850;
+  --bell-room: #a8744c;
+}
